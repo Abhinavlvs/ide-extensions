@@ -189,6 +189,15 @@ impl Session {
         );
     }
 
+    /// Lines the server sent with window/logMessage (what Zed's language server log shows).
+    fn logs(&self) -> Vec<String> {
+        self.notes
+            .iter()
+            .filter(|n| n["method"] == "window/logMessage")
+            .map(|n| n["params"]["message"].as_str().unwrap().to_string())
+            .collect()
+    }
+
     fn messages(&self) -> Vec<String> {
         self.notes
             .iter()
@@ -1028,4 +1037,64 @@ fn alt_text_defaults_to_image_and_can_be_emptied() {
     let mut s = Session::start(&[("MIP_TEST_IMAGE", &img)], json!({"altText": ""}), "");
     s.paste(rng(0, 0, 0));
     assert_eq!(s.edit().0, "![](md-assets/note/img-0001.png)");
+}
+
+#[test]
+fn startup_and_settings_are_logged() {
+    let mut s = Session::start(&[], json!({"format": "webp"}), "x");
+    s.titles(rng(0, 0, 0));
+    let logs = s.logs();
+    assert!(
+        logs.iter()
+            .any(|l| l.contains("started") && l.contains("webp")),
+        "{logs:?}"
+    );
+}
+
+#[test]
+fn code_action_requests_are_logged_with_position() {
+    let mut s = Session::start(&[], Value::Null, "a\nb");
+    s.titles(rng(1, 0, 0));
+    let logs = s.logs();
+    assert!(
+        logs.iter()
+            .any(|l| l.contains("codeAction") && l.contains("1:0") && l.contains("offered")),
+        "{logs:?}"
+    );
+}
+
+#[test]
+fn command_runs_are_logged_with_the_outcome() {
+    let (_g, img) = fake_image();
+    let mut s = Session::start(&[("MIP_TEST_IMAGE", &img)], Value::Null, "");
+    s.paste(rng(0, 0, 0));
+    let logs = s.logs();
+    assert!(
+        logs.iter()
+            .any(|l| l.contains("markdown-img-paste.paste") && l.contains("1 edit")),
+        "{logs:?}"
+    );
+}
+
+#[test]
+fn failures_are_logged_too() {
+    let mut s = Session::start(&[], Value::Null, "");
+    s.paste(rng(0, 0, 0));
+    let logs = s.logs();
+    assert!(
+        logs.iter()
+            .any(|l| l.contains("failed") && l.contains("no image")),
+        "{logs:?}"
+    );
+}
+
+#[test]
+fn bad_settings_are_logged() {
+    let mut s = Session::start(&[], json!({"scale": 5}), "");
+    s.titles(rng(0, 0, 0));
+    assert!(
+        s.logs().iter().any(|l| l.contains("scale")),
+        "{:?}",
+        s.logs()
+    );
 }

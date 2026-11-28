@@ -11,6 +11,8 @@ All notable changes to this extension are documented here. The format follows
 - Default `linkPlacement` is now `ownLine`: an image always goes on its own line.
 
 ### Added
+- The server logs to Zed's language server log: startup and settings, each
+  code-action request, and each command with its result.
 - `padding` setting: by default one blank line above and below an image that sits
   on its own line, so it no longer touches the text above. Optional left and right
   margins in pixels.

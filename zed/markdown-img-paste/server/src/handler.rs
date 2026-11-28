@@ -9,9 +9,9 @@ use lsp_server::{Connection, ErrorCode, Message, Notification, Request, RequestI
 use lsp_types::{
     ApplyWorkspaceEditParams, CodeAction, CodeActionOrCommand, CodeActionParams,
     CodeActionProviderCapability, Command, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
-    DidOpenTextDocumentParams, ExecuteCommandOptions, ExecuteCommandParams, MessageType, Range,
-    ServerCapabilities, ShowMessageParams, TextDocumentSyncCapability, TextDocumentSyncKind, Uri,
-    WorkspaceEdit,
+    DidOpenTextDocumentParams, ExecuteCommandOptions, ExecuteCommandParams, LogMessageParams,
+    MessageType, Range, ServerCapabilities, ShowMessageParams, TextDocumentSyncCapability,
+    TextDocumentSyncKind, Uri, WorkspaceEdit,
 };
 use percent_encoding::percent_decode_str;
 use serde_json::{Value, json};
@@ -94,6 +94,18 @@ pub fn serve(conn: &Connection) -> Result<(), Box<dyn Error + Sync + Send>> {
         id,
         json!({"capabilities": capabilities(), "serverInfo": {"name": "markdown-img-paste"}}),
     )?;
+    log(
+        conn,
+        format!(
+            "started; folders: {roots:?}; format {}, placement {:?}, presets {}",
+            format!("{:?}", cfg.format).to_lowercase(),
+            cfg.link_placement,
+            cfg.presets.len()
+        ),
+    );
+    if let Some(e) = &config_error {
+        log(conn, format!("settings error: {e}; using defaults"));
+    }
     if let Some(e) = config_error {
         show(
             conn,
@@ -143,6 +155,18 @@ pub fn serve(conn: &Connection) -> Result<(), Box<dyn Error + Sync + Send>> {
     Ok(())
 }
 
+/// Written to the editor's language server log (window/logMessage).
+fn log(conn: &Connection, message: String) {
+    let params = LogMessageParams {
+        typ: MessageType::LOG,
+        message: format!("markdown-img-paste: {message}"),
+    };
+    let _ = conn.sender.send(Message::Notification(Notification::new(
+        "window/logMessage".into(),
+        params,
+    )));
+}
+
 fn show(conn: &Connection, message: String) {
     show_as(conn, MessageType::ERROR, message);
 }
@@ -186,7 +210,15 @@ fn on_notification(st: &mut State, n: Notification) {
 fn on_request(conn: &Connection, st: &mut State, req: Request) {
     let Request { id, method, params } = req;
     let result: Result<Value, String> = match method.as_str() {
-        "textDocument/codeAction" => code_actions(st, params),
+        "textDocument/codeAction" => {
+            let at = code_action_position(&params);
+            let r = code_actions(st, params);
+            if let Ok(v) = &r {
+                let n = v.as_array().map_or(0, |a| a.len());
+                log(conn, format!("codeAction at {at}: offered {n} actions"));
+            }
+            r
+        }
         "workspace/executeCommand" => {
             execute(conn, st, params);
             Ok(Value::Null)
@@ -206,6 +238,16 @@ fn on_request(conn: &Connection, st: &mut State, req: Request) {
         Err(e) => Response::new_err(id, ErrorCode::InvalidParams as i32, e),
     };
     let _ = conn.sender.send(Message::Response(resp));
+}
+
+fn code_action_position(params: &Value) -> String {
+    let uri = params["textDocument"]["uri"].as_str().unwrap_or("?");
+    let file = uri.rsplit('/').next().unwrap_or(uri);
+    let (l, c) = (
+        params["range"]["start"]["line"].as_u64().unwrap_or(0),
+        params["range"]["start"]["character"].as_u64().unwrap_or(0),
+    );
+    format!("{file} {l}:{c}")
 }
 
 fn action(title: &str, command: &str, uri: &str, range: Range) -> CodeActionOrCommand {
@@ -287,6 +329,7 @@ fn absorb_pending(conn: &Connection, st: &mut State) {
 }
 
 fn execute(conn: &Connection, st: &mut State, params: Value) {
+    let command = params["command"].as_str().unwrap_or("?").to_string();
     let started_version = serde_json::from_value::<ExecuteCommandParams>(params.clone())
         .ok()
         .and_then(|p| {
@@ -380,6 +423,14 @@ fn execute(conn: &Connection, st: &mut State, params: Value) {
     })();
     match result {
         Ok((uri, out)) => {
+            log(
+                conn,
+                format!(
+                    "{command}: {} edit(s), {} warning(s)",
+                    out.edits.len(),
+                    out.warnings.len()
+                ),
+            );
             absorb_pending(conn, st);
             if st.versions.get(&uri).copied() != started_version {
                 return show(
@@ -413,6 +464,9 @@ fn execute(conn: &Connection, st: &mut State, params: Value) {
                 params,
             )));
         }
-        Err(e) => show(conn, format!("Paste image: {e}")),
+        Err(e) => {
+            log(conn, format!("{command}: failed: {e}"));
+            show(conn, format!("Paste image: {e}"));
+        }
     }
 }

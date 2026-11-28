@@ -198,6 +198,24 @@ installing, and record the outcome in `docs/spike-findings.md`.
    buffer. Note what Zed does. If it inserts a path, use **Import image from
    path** on it.
 
+## Troubleshooting
+
+The server writes to Zed's language server log. Open `dev: open language server
+logs` and pick **Markdown Image Paste**. You will see, for example:
+
+```
+markdown-img-paste: started; folders: ["/Users/me/notes"]; format png, placement OwnLine, presets 5
+markdown-img-paste: codeAction at C03.md 12:0: offered 8 actions
+markdown-img-paste: markdown-img-paste.paste: 1 edit(s), 0 warning(s)
+markdown-img-paste: markdown-img-paste.paste: failed: no image on the clipboard
+```
+
+No `started` line means the server is not running: run `editor: restart language
+server`. No `codeAction` line after you move the cursor means Zed did not ask
+for actions at that position. An empty line is one such place, so use the
+code-actions key there (for example `cmd-alt-v` after binding it to
+`editor::ToggleCodeActions`).
+
 ## Develop
 
 ```sh
