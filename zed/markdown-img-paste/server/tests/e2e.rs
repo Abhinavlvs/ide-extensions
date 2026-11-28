@@ -629,3 +629,42 @@ fn download_not_offered_without_a_url() {
         "{t:?}"
     );
 }
+
+#[test]
+fn default_names_are_sequential() {
+    let (_g, img) = fake_image();
+    let mut s = Session::start(&[("MIP_TEST_IMAGE", &img)], Value::Null, "");
+    for n in 1..=3 {
+        s.edits.clear();
+        s.paste(rng(0, 0, 0));
+        assert_eq!(s.edit().0, format!("![](assets/img-{n:04}.png)"));
+    }
+    let mut files = s.files_in("assets");
+    files.sort();
+    assert_eq!(files, vec!["img-0001.png", "img-0002.png", "img-0003.png"]);
+}
+
+#[test]
+fn sequence_continues_after_existing_files_of_any_type() {
+    let (_g, img) = fake_image();
+    let mut s = Session::start(&[("MIP_TEST_IMAGE", &img)], Value::Null, "");
+    std::fs::create_dir_all(s.dir.path().join("assets")).unwrap();
+    std::fs::write(s.dir.path().join("assets/img-0022.jpg"), b"x").unwrap();
+    s.paste(rng(0, 0, 0));
+    assert_eq!(s.edit().0, "![](assets/img-0023.png)");
+}
+
+#[test]
+fn copied_files_get_consecutive_numbers_in_order() {
+    let d = tempfile::tempdir().unwrap();
+    let (a, b) = (d.path().join("a.png"), d.path().join("b.png"));
+    png(&a);
+    png(&b);
+    let list = format!("{}:{}", a.display(), b.display());
+    let mut s = Session::start(&[("MIP_TEST_FILES", &list)], Value::Null, "");
+    s.paste(rng(0, 0, 0));
+    assert_eq!(
+        s.edit().0,
+        "![](assets/img-0001.png)\n![](assets/img-0002.png)"
+    );
+}

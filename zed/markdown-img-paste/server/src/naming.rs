@@ -13,10 +13,13 @@ pub struct NameCtx {
     pub note_stem: String,
     pub counter: u32,
     pub content_hash: String,
+    /// Number substituted for `{seq}`; see `next_seq`.
+    pub seq: u32,
 }
 
-/// Expand `{timestamp}`, `{date}`, `{note}`, `{n}` and `{hash}`. Unknown tokens stay literal.
-pub fn render_name(template: &str, ctx: &NameCtx, slug: bool) -> String {
+const SEQ_MARKER: &str = "zzseqzz";
+
+fn render_with(template: &str, ctx: &NameCtx, slug: bool, seq_text: &str) -> String {
     let timestamp = ctx
         .now
         .format(format_description!(
@@ -33,10 +36,50 @@ pub fn render_name(template: &str, ctx: &NameCtx, slug: bool) -> String {
         .replace("{date}", &date)
         .replace("{note}", &ctx.note_stem)
         .replace("{n}", &ctx.counter.to_string())
-        .replace("{hash}", &hash);
+        .replace("{hash}", &hash)
+        .replace("{seq}", seq_text);
     sanitize_stem(&if slug { slugify(&out) } else { out })
 }
 
+/// Expand `{seq}` (4 digits, zero padded), `{timestamp}`, `{date}`, `{note}`, `{n}` and `{hash}`.
+/// Unknown tokens stay literal. The result is always a single safe path component.
+pub fn render_name(template: &str, ctx: &NameCtx, slug: bool) -> String {
+    render_with(template, ctx, slug, &format!("{:04}", ctx.seq))
+}
+
+/// The text before and after `{seq}` in the final name, or `None` when the template has no
+/// single `{seq}`. Used to find the highest number already in the folder.
+pub fn seq_affixes(template: &str, ctx: &NameCtx, slug: bool) -> Option<(String, String)> {
+    let rendered = render_with(template, ctx, slug, SEQ_MARKER);
+    if rendered.matches(SEQ_MARKER).count() != 1 {
+        return None;
+    }
+    let (before, after) = rendered.split_once(SEQ_MARKER)?;
+    Some((before.to_string(), after.to_string()))
+}
+
+/// One more than the highest number found in file names `<prefix><digits><suffix>.<ext>` in `dir`,
+/// whatever the extension. Starts at 1 when there are none or the folder does not exist.
+pub fn next_seq(dir: &Path, prefix: &str, suffix: &str) -> u32 {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 1;
+    };
+    let highest = entries
+        .filter_map(Result::ok)
+        .filter_map(|e| {
+            let name = e.path().file_stem()?.to_string_lossy().into_owned();
+            let digits = name.strip_prefix(prefix)?.strip_suffix(suffix)?.to_string();
+            if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            digits.parse::<u32>().ok()
+        })
+        .max()
+        .unwrap_or(0);
+    highest.saturating_add(1)
+}
+
+/// Lowercase, replace runs of non-alphanumerics with `-`, trim `-`. Empty input becomes `image`.
 /// A file stem must stay one path component: no separators, no leading dots, never empty.
 fn sanitize_stem(s: &str) -> String {
     let flat = s.replace(['/', '\\'], "-");
@@ -107,6 +150,7 @@ mod tests {
             note_stem: "My Note".into(),
             counter: 7,
             content_hash: "abcdef0123456789".into(),
+            seq: 22,
         }
     }
 
@@ -207,5 +251,69 @@ mod tests {
             assert!(!r.is_empty());
             assert_eq!(std::path::Path::new(&r).components().count(), 1, "{r}");
         }
+    }
+
+    #[test]
+    fn seq_is_zero_padded_to_four_digits() {
+        let mut c = ctx();
+        for (n, want) in [
+            (1, "img-0001"),
+            (22, "img-0022"),
+            (111, "img-0111"),
+            (9999, "img-9999"),
+            (10000, "img-10000"),
+        ] {
+            c.seq = n;
+            assert_eq!(render_name("img-{seq}", &c, true), want);
+        }
+    }
+
+    #[test]
+    fn seq_affixes_split_the_rendered_name() {
+        assert_eq!(
+            seq_affixes("img-{seq}", &ctx(), true),
+            Some(("img-".into(), "".into()))
+        );
+        assert_eq!(
+            seq_affixes("{note}-{seq}-x", &ctx(), true),
+            Some(("my-note-".into(), "-x".into()))
+        );
+        assert_eq!(seq_affixes("img-{timestamp}", &ctx(), true), None);
+        assert_eq!(seq_affixes("{seq}-{seq}", &ctx(), true), None);
+    }
+
+    #[test]
+    fn next_seq_continues_from_the_highest_number() {
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(next_seq(d.path(), "img-", ""), 1);
+        for f in [
+            "img-0001.png",
+            "img-0022.jpg",
+            "img-0003.webp",
+            "other.png",
+            "img-abc.png",
+            "img-0004x.png",
+            "ximg-0500.png",
+        ] {
+            std::fs::write(d.path().join(f), b"x").unwrap();
+        }
+        assert_eq!(next_seq(d.path(), "img-", ""), 23);
+    }
+
+    #[test]
+    fn next_seq_missing_dir_starts_at_one() {
+        assert_eq!(
+            next_seq(std::path::Path::new("/definitely/not/here"), "img-", ""),
+            1
+        );
+    }
+
+    #[test]
+    fn next_seq_respects_suffix() {
+        let d = tempfile::tempdir().unwrap();
+        for f in ["a-0007-z.png", "a-0009.png"] {
+            std::fs::write(d.path().join(f), b"x").unwrap();
+        }
+        assert_eq!(next_seq(d.path(), "a-", "-z"), 8);
     }
 }

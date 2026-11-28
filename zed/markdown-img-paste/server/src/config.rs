@@ -108,7 +108,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Config {
-            name: "img-{timestamp}".into(),
+            name: "img-{seq}".into(),
             slugify: true,
             on_collision: OnCollision::Suffix,
             save_to: "assets".into(),
@@ -199,7 +199,7 @@ mod tests {
     #[test]
     fn defaults_from_null() {
         let c = Config::from_value(&serde_json::Value::Null).unwrap();
-        assert_eq!(c.name, "img-{timestamp}");
+        assert_eq!(c.name, "img-{seq}");
         assert_eq!(c.save_to, "assets");
         assert_eq!(c.format, Format::Png);
         assert_eq!(c.quality, 85);
@@ -278,5 +278,10 @@ mod tests {
         assert!(e.to_string().contains("remote"), "{e}");
         let e = Config::from_value(&json!({"remote": {"timeoutSeconds": 0}})).unwrap_err();
         assert!(e.to_string().contains("timeoutSeconds"), "{e}");
+    }
+
+    #[test]
+    fn default_name_is_sequential() {
+        assert_eq!(Config::default().name, "img-{seq}");
     }
 }

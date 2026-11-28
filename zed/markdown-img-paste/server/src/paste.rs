@@ -11,7 +11,7 @@ use time::OffsetDateTime;
 use crate::clipboard::{self, ClipboardContent};
 use crate::config::{Config, LinkPlacement, OnCollision};
 use crate::insert::{build_edit, link_target, render_alt, render_link, save_dir};
-use crate::naming::{NameCtx, Resolved, render_name, resolve};
+use crate::naming::{NameCtx, Resolved, next_seq, render_name, resolve, seq_affixes};
 use crate::process::{self, Encoded, ImageOpts, RawImage};
 use crate::remote::{self, ImageRef, RefKind};
 
@@ -73,12 +73,16 @@ impl<'a> Saver<'a> {
     fn save(&mut self, enc: &Encoded, counter: u32) -> Result<PathBuf, String> {
         let dir = &self.dir;
         fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
-        let ctx = NameCtx {
+        let mut ctx = NameCtx {
             now: self.now,
             note_stem: self.note_stem.clone(),
             counter,
             content_hash: hex(&Sha256::digest(&enc.bytes)),
+            seq: 1,
         };
+        if let Some((prefix, suffix)) = seq_affixes(&self.cfg.name, &ctx, self.cfg.slugify) {
+            ctx.seq = next_seq(dir, &prefix, &suffix);
+        }
         let stem = render_name(&self.cfg.name, &ctx, self.cfg.slugify);
         let cannot_use = |e: std::io::Error| format!("cannot use {}: {e}", dir.display());
         let mut resolved =

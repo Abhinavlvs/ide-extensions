@@ -7,6 +7,8 @@ All notable changes to this extension are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Default file names are sequential: `img-0001.png`, `img-0002.png`, ... The
+  `{seq}` token continues from the highest number already in the save folder.
 - Remote images: "Download image from URL", "Localize all remote images", and
   pasting a copied URL. Guarded against internal addresses, with size, time and
   redirect limits (`remote` settings).
