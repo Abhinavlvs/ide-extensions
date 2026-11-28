@@ -1,0 +1,10 @@
+id = "markdown-img-paste"
+name = "Markdown Image Paste"
+description = "Paste clipboard images and image files into Markdown with configurable name, location, size and format."
+version = "0.1.0"
+schema_version = 1
+authors = ["Abhinav Lanka"]
+
+[language_servers.markdown-img-paste]
+name = "Markdown Image Paste"
+languages = ["Markdown"]
