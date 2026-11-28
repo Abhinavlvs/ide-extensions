@@ -63,11 +63,11 @@ pub fn render_alt(template: &str, note_stem: &str, file_stem: &str) -> String {
     template.replace("{note}", note_stem).replace("{file}", file_stem)
 }
 
-fn line_at(doc: &str, line: u32) -> &str {
+pub(crate) fn line_at(doc: &str, line: u32) -> &str {
     doc.split('\n').nth(line as usize).unwrap_or("").trim_end_matches('\r')
 }
 
-fn split_utf16(s: &str, col: u32) -> (&str, &str) {
+pub(crate) fn split_utf16(s: &str, col: u32) -> (&str, &str) {
     let mut units = 0u32;
     for (i, ch) in s.char_indices() {
         if units >= col {
@@ -78,7 +78,7 @@ fn split_utf16(s: &str, col: u32) -> (&str, &str) {
     (s, "")
 }
 
-fn utf16_len(s: &str) -> u32 {
+pub(crate) fn utf16_len(s: &str) -> u32 {
     s.chars().map(|c| c.len_utf16() as u32).sum()
 }
 

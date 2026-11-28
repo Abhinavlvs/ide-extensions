@@ -21,3 +21,6 @@ webp = "0.3.1"
 
 [dev-dependencies]
 tempfile = "3.27.0"
+
+[features]
+test-clipboard = []
