@@ -7,6 +7,8 @@ All notable changes to this extension are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
+- Images are centered by default (`align: "center"`, HTML). Use `"align": null` or the
+  "Paste image: plain Markdown" action for a plain `![]()` image that Zed's preview shows.
 - Default alt text is `image` (`![image](…)`) instead of empty. Set `altText` to `""` to get the old behaviour.
 - Default `linkPlacement` is now `ownLine`: an image always goes on its own line.
 

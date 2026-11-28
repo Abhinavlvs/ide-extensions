@@ -196,7 +196,7 @@ impl Config {
             lossless_compress: false,
             alt_text: "image".into(),
             display_width: None,
-            align: None,
+            align: Some(Align::Center),
             padding: Padding::default(),
             named_template: "{text}".into(),
             presets: Vec::new(),
@@ -372,6 +372,7 @@ fn builtin_presets() -> Vec<Preset> {
         {"title": "25% width", "displayWidth": "25%"},
         {"title": "50% width", "displayWidth": "50%"},
         {"title": "centered", "align": "center"},
+        {"title": "plain Markdown", "align": null, "displayWidth": null},
         {"title": "float left", "align": "left", "displayWidth": "50%"},
         {"title": "float right", "align": "right", "displayWidth": "50%"}
     ]);
@@ -448,6 +449,7 @@ mod tests {
         assert_eq!(c.link_placement, LinkPlacement::OwnLine);
         assert_eq!(c.link_path, LinkPath::Relative);
         assert_eq!(c.alt_text, "image");
+        assert_eq!(c.align, Some(Align::Center));
     }
 
     #[test]
@@ -697,5 +699,23 @@ mod tests {
                 right: 10
             }
         );
+    }
+
+    #[test]
+    fn align_null_turns_centering_off() {
+        let c = Config::from_value(&json!({"align": null})).unwrap();
+        assert_eq!(c.align, None);
+    }
+
+    #[test]
+    fn plain_markdown_preset_exists_and_clears_alignment() {
+        let c = Config::default();
+        let p = c
+            .presets
+            .iter()
+            .find(|p| p.title == "plain Markdown")
+            .expect("preset");
+        let applied = c.with_preset(p);
+        assert_eq!((applied.align, applied.display_width), (None, None));
     }
 }

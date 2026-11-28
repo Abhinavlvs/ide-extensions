@@ -31,7 +31,21 @@ fn rng(l: u32, a: u32, b: u32) -> Value {
 }
 
 impl Session {
+    /// Starts with centering switched off (`align: null`), so tests that check names, paths and
+    /// placement can compare plain Markdown. Use `start_raw` for the real defaults.
     fn start(env: &[(&str, &str)], options: Value, text: &str) -> Session {
+        let mut opts = if options.is_null() {
+            json!({})
+        } else {
+            options
+        };
+        if opts.get("align").is_none() {
+            opts["align"] = Value::Null;
+        }
+        Self::with_uri(env, opts, None, text)
+    }
+
+    fn start_raw(env: &[(&str, &str)], options: Value, text: &str) -> Session {
         Self::with_uri(env, options, None, text)
     }
 
@@ -1097,4 +1111,31 @@ fn bad_settings_are_logged() {
         "{:?}",
         s.logs()
     );
+}
+
+#[test]
+fn default_is_a_centered_image() {
+    let (_g, img) = fake_image();
+    let mut s = Session::start_raw(&[("MIP_TEST_IMAGE", &img)], Value::Null, "");
+    s.paste(rng(0, 0, 0));
+    assert_eq!(
+        s.edit().0,
+        "<p align=\"center\"><img src=\"md-assets/note/img-0001.png\" alt=\"image\"></p>"
+    );
+}
+
+#[test]
+fn align_null_gives_plain_markdown() {
+    let (_g, img) = fake_image();
+    let mut s = Session::start_raw(&[("MIP_TEST_IMAGE", &img)], json!({"align": null}), "");
+    s.paste(rng(0, 0, 0));
+    assert_eq!(s.edit().0, "![image](md-assets/note/img-0001.png)");
+}
+
+#[test]
+fn plain_markdown_preset_gives_a_previewable_image() {
+    let (_g, img) = fake_image();
+    let mut s = Session::start_raw(&[("MIP_TEST_IMAGE", &img)], Value::Null, "");
+    s.run_action("Paste image: plain Markdown", rng(0, 0, 0));
+    assert_eq!(s.edit().0, "![image](md-assets/note/img-0001.png)");
 }

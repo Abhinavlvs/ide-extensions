@@ -108,7 +108,7 @@ An invalid value shows an error message and the defaults are used.
 | `altText` | `image` | Alt text for the link. Template with `{note}`, `{file}` and `{text}`. Set `""` for empty alt text. The "named" actions use the selection or heading as alt text unless you set a custom template. |
 | `remote` | see below | Object with `maxBytes` (default 20971520), `timeoutSeconds` (default 15) and `allowPrivateHosts` (default `false`). |
 | `displayWidth` | none | `400`, `"400px"` or `"50%"`. When set, writes an HTML `<img ... width=...>` instead of `![]()`. |
-| `align` | none | `left`, `right`, `center`, `top`, `middle`, `bottom`. Writes HTML. |
+| `align` | `center` | `center` (default), `left`, `right`, `top`, `middle`, `bottom`, or `null` for a plain `![](…)` image. Anything but `null` writes HTML. |
 | `padding` | `{"top": 1, "bottom": 1, "left": 0, "right": 0}` | Space around an image that sits on its own line. `top` and `bottom` are blank lines (0 to 20), kept between the image and neighbouring text, and existing blank lines count, so they are never doubled. `left` and `right` are pixels (0 to 1000) and switch the link to an HTML `<img style="margin-...">`. A single number sets `top` and `bottom` only. An image pasted in the middle of a sentence is not padded. |
 | `presets`, `builtinPresets`, `namedTemplate` | see "Presets and alignment" | Extra menu entries, whether to keep the built-in ones, and the name template of the two "named" actions. |
 
@@ -116,6 +116,12 @@ Importing a GIF or other supported file re-encodes it to the configured format;
 animated GIFs keep only the first frame.
 
 ### Presets and alignment
+
+**Centered is the default**, so a plain paste writes
+`<p align="center"><img …></p>`. GitHub renders it, but Zed's own Markdown preview
+does not draw HTML images. For images you want to see in Zed's preview, use
+**Paste image: plain Markdown** from the menu, or set `"align": null` to make plain
+`![image](…)` the default.
 
 Markdown has no alignment, so a preset with an alignment or a display width
 writes HTML: `<img src=... alt=... width="50%" align="left">`, or
