@@ -1,0 +1,24 @@
+# OS
+.DS_Store
+Thumbs.db
+
+# Editors
+.idea/
+.vscode/
+*.swp
+
+# Rust
+target/
+**/*.rs.bk
+
+# Zed extension build output
+*.wasm
+extension.wasm
+grammars/*.wasm
+
+# Node
+node_modules/
+
+# Env and secrets
+.env
+.env.*
