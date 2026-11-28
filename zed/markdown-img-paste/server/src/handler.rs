@@ -360,7 +360,8 @@ fn execute(conn: &Connection, st: &mut State, params: Value) {
         };
         let cfg = match adjusted {
             Some(mut c) => {
-                if text.is_some() && c.alt_text.is_empty() {
+                // The selection or heading is the alt text unless a custom template was set.
+                if text.is_some() && (c.alt_text.is_empty() || c.alt_text == "image") {
                     c.alt_text = "{text}".into();
                 }
                 c

@@ -194,7 +194,7 @@ impl Config {
             format: Format::Png,
             quality: 85,
             lossless_compress: false,
-            alt_text: String::new(),
+            alt_text: "image".into(),
             display_width: None,
             align: None,
             padding: Padding::default(),
@@ -447,6 +447,7 @@ mod tests {
         assert_eq!(c.on_collision, OnCollision::Suffix);
         assert_eq!(c.link_placement, LinkPlacement::OwnLine);
         assert_eq!(c.link_path, LinkPath::Relative);
+        assert_eq!(c.alt_text, "image");
     }
 
     #[test]

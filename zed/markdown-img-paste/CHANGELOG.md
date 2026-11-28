@@ -7,6 +7,7 @@ All notable changes to this extension are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
+- Default alt text is `image` (`![image](…)`) instead of empty. Set `altText` to `""` to get the old behaviour.
 - Default `linkPlacement` is now `ownLine`: an image always goes on its own line.
 
 ### Added

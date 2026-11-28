@@ -255,7 +255,7 @@ fn paste_writes_file_and_edits() {
     let files = s.files_in("md-assets/note");
     assert_eq!(files.len(), 1, "{files:?}");
     assert!(files[0].starts_with("img-") && files[0].ends_with(".png"));
-    assert_eq!(text, format!("\n\n![](md-assets/note/{})", files[0]));
+    assert_eq!(text, format!("\n\n![image](md-assets/note/{})", files[0]));
     assert_eq!(range, rng(0, 5, 5));
 }
 
@@ -298,7 +298,7 @@ fn creates_missing_dir() {
     let mut s = Session::start(&[("MIP_TEST_IMAGE", &img)], json!({"saveTo": "a/b/c"}), "");
     s.paste(rng(0, 0, 0));
     assert_eq!(s.files_in("a/b/c").len(), 1);
-    assert!(s.edit().0.starts_with("![](a/b/c/img-"));
+    assert!(s.edit().0.starts_with("![image](a/b/c/img-"));
 }
 
 #[cfg(unix)]
@@ -353,7 +353,7 @@ fn paste_copied_files() {
     assert_eq!(files, vec!["f-1.png", "f-2.png"]);
     assert_eq!(
         s.edit().0,
-        "![](md-assets/note/f-1.png)\n![](md-assets/note/f-2.png)"
+        "![image](md-assets/note/f-1.png)\n![image](md-assets/note/f-2.png)"
     );
 }
 
@@ -393,7 +393,7 @@ fn import_path_replaces_selection() {
     );
     s.exec("markdown-img-paste.importPath", sel.clone());
     let (text, range) = s.edit();
-    assert_eq!(text, "![](md-assets/note/imp.png)");
+    assert_eq!(text, "![image](md-assets/note/imp.png)");
     assert_eq!(range, sel);
     assert_eq!(s.files_in("md-assets/note"), vec!["imp.png"]);
     assert!(p.is_file(), "source must be kept");
@@ -439,7 +439,7 @@ fn same_name_siblings_in_one_paste_are_all_kept() {
         assert_eq!(files, vec!["same-1.png", "same.png"], "{policy}");
         assert_eq!(
             s.edit().0,
-            "![](md-assets/note/same.png)\n![](md-assets/note/same-1.png)",
+            "![image](md-assets/note/same.png)\n![image](md-assets/note/same-1.png)",
             "{policy}"
         );
     }
@@ -545,7 +545,7 @@ fn download_bare_url_becomes_a_full_link() {
     let doc = format!("see {base}/a.png ok");
     let mut s = Session::start(&[], remote_opts(json!({})), &doc);
     s.exec("markdown-img-paste.downloadUrl", rng(0, 8, 8));
-    assert_eq!(s.edit().0, "![](md-assets/note/dl.png)");
+    assert_eq!(s.edit().0, "![image](md-assets/note/dl.png)");
 }
 
 #[test]
@@ -602,7 +602,7 @@ fn paste_copied_url_downloads_it() {
     let url = format!("{base}/a.png");
     let mut s = Session::start(&[("MIP_TEST_TEXT", &url)], remote_opts(json!({})), "");
     s.paste(rng(0, 0, 0));
-    assert_eq!(s.edit().0, "![](md-assets/note/dl.png)");
+    assert_eq!(s.edit().0, "![image](md-assets/note/dl.png)");
     assert_eq!(s.files_in("md-assets/note"), vec!["dl.png"]);
 }
 
@@ -673,7 +673,10 @@ fn default_names_are_sequential() {
     for n in 1..=3 {
         s.edits.clear();
         s.paste(rng(0, 0, 0));
-        assert_eq!(s.edit().0, format!("![](md-assets/note/img-{n:04}.png)"));
+        assert_eq!(
+            s.edit().0,
+            format!("![image](md-assets/note/img-{n:04}.png)")
+        );
     }
     let mut files = s.files_in("md-assets/note");
     files.sort();
@@ -687,7 +690,7 @@ fn sequence_continues_after_existing_files_of_any_type() {
     std::fs::create_dir_all(s.dir.path().join("md-assets/note")).unwrap();
     std::fs::write(s.dir.path().join("md-assets/note/img-0022.jpg"), b"x").unwrap();
     s.paste(rng(0, 0, 0));
-    assert_eq!(s.edit().0, "![](md-assets/note/img-0023.png)");
+    assert_eq!(s.edit().0, "![image](md-assets/note/img-0023.png)");
 }
 
 #[test]
@@ -701,7 +704,7 @@ fn copied_files_get_consecutive_numbers_in_order() {
     s.paste(rng(0, 0, 0));
     assert_eq!(
         s.edit().0,
-        "![](md-assets/note/img-0001.png)\n![](md-assets/note/img-0002.png)"
+        "![image](md-assets/note/img-0001.png)\n![image](md-assets/note/img-0002.png)"
     );
 }
 
@@ -797,7 +800,7 @@ fn centered_preset_wraps_the_image() {
     s.run_action("Paste image: centered", rng(0, 0, 0));
     assert_eq!(
         s.edit().0,
-        "<p align=\"center\"><img src=\"md-assets/note/img-0001.png\" alt=\"\"></p>"
+        "<p align=\"center\"><img src=\"md-assets/note/img-0001.png\" alt=\"image\"></p>"
     );
 }
 
@@ -808,7 +811,7 @@ fn float_left_preset_sets_width_and_align() {
     s.run_action("Paste image: float left", rng(0, 0, 0));
     assert_eq!(
         s.edit().0,
-        "<img src=\"md-assets/note/img-0001.png\" alt=\"\" width=\"50%\" align=\"left\">"
+        "<img src=\"md-assets/note/img-0001.png\" alt=\"image\" width=\"50%\" align=\"left\">"
     );
 }
 
@@ -826,7 +829,7 @@ fn user_presets_can_resize_the_file_and_style_the_link() {
     s.run_action("Paste image: Tiny", rng(0, 0, 0));
     assert_eq!(
         s.edit().0,
-        "<img src=\"md-assets/note/tiny.png\" alt=\"\" width=\"10%\">"
+        "<img src=\"md-assets/note/tiny.png\" alt=\"image\" width=\"10%\">"
     );
     let saved = image::open(s.dir.path().join("md-assets/note/tiny.png")).unwrap();
     assert_eq!(saved.width(), 4);
@@ -951,7 +954,7 @@ fn default_padding_keeps_the_image_off_the_line_above() {
         "chronological order.\n",
     );
     s.paste(rng(1, 0, 0));
-    assert_eq!(s.edit().0, "\n![](md-assets/note/img-0001.png)");
+    assert_eq!(s.edit().0, "\n![image](md-assets/note/img-0001.png)");
 }
 
 #[test]
@@ -959,14 +962,14 @@ fn padding_can_be_turned_off_or_widened() {
     let (_g, img) = fake_image();
     let mut s = Session::start(&[("MIP_TEST_IMAGE", &img)], json!({"padding": 0}), "text\n");
     s.paste(rng(1, 0, 0));
-    assert_eq!(s.edit().0, "![](md-assets/note/img-0001.png)");
+    assert_eq!(s.edit().0, "![image](md-assets/note/img-0001.png)");
     let mut s = Session::start(
         &[("MIP_TEST_IMAGE", &img)],
         json!({"padding": {"top": 2, "bottom": 2}}),
         "text\n\nmore",
     );
     s.paste(rng(1, 0, 0));
-    assert_eq!(s.edit().0, "\n\n![](md-assets/note/img-0001.png)\n\n");
+    assert_eq!(s.edit().0, "\n\n![image](md-assets/note/img-0001.png)\n\n");
 }
 
 #[test]
@@ -980,7 +983,7 @@ fn side_padding_writes_html_margins() {
     s.paste(rng(0, 0, 0));
     assert_eq!(
         s.edit().0,
-        "<img src=\"md-assets/note/img-0001.png\" alt=\"\" style=\"margin-left:8px;margin-right:8px\">"
+        "<img src=\"md-assets/note/img-0001.png\" alt=\"image\" style=\"margin-left:8px;margin-right:8px\">"
     );
 }
 
@@ -993,7 +996,7 @@ fn default_puts_the_image_on_its_own_line_after_text() {
         "chronological order.",
     );
     s.paste(rng(0, 20, 20));
-    assert_eq!(s.edit().0, "\n\n![](md-assets/note/img-0001.png)");
+    assert_eq!(s.edit().0, "\n\n![image](md-assets/note/img-0001.png)");
 }
 
 #[test]
@@ -1001,7 +1004,7 @@ fn default_splits_a_sentence_and_pads_both_sides() {
     let (_g, img) = fake_image();
     let mut s = Session::start(&[("MIP_TEST_IMAGE", &img)], Value::Null, "see here now");
     s.paste(rng(0, 8, 8));
-    assert_eq!(s.edit().0, "\n\n![](md-assets/note/img-0001.png)\n\n");
+    assert_eq!(s.edit().0, "\n\n![image](md-assets/note/img-0001.png)\n\n");
 }
 
 #[test]
@@ -1013,5 +1016,16 @@ fn cursor_placement_still_available_for_inline_images() {
         "see here now",
     );
     s.paste(rng(0, 4, 4));
+    assert_eq!(s.edit().0, "![image](md-assets/note/img-0001.png)");
+}
+
+#[test]
+fn alt_text_defaults_to_image_and_can_be_emptied() {
+    let (_g, img) = fake_image();
+    let mut s = Session::start(&[("MIP_TEST_IMAGE", &img)], Value::Null, "");
+    s.paste(rng(0, 0, 0));
+    assert_eq!(s.edit().0, "![image](md-assets/note/img-0001.png)");
+    let mut s = Session::start(&[("MIP_TEST_IMAGE", &img)], json!({"altText": ""}), "");
+    s.paste(rng(0, 0, 0));
     assert_eq!(s.edit().0, "![](md-assets/note/img-0001.png)");
 }

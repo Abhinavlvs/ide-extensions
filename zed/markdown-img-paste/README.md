@@ -105,7 +105,7 @@ An invalid value shows an error message and the defaults are used.
 | `format` | `png` | `png`, `jpeg`, `webp`. JPEG flattens transparency onto white. |
 | `quality` | `85` | `1` to `100`, for `jpeg` and `webp`. |
 | `losslessCompress` | `false` | Optimise PNG output (slower). |
-| `altText` | empty | Template with `{note}` and `{file}`. |
+| `altText` | `image` | Alt text for the link. Template with `{note}`, `{file}` and `{text}`. Set `""` for empty alt text. The "named" actions use the selection or heading as alt text unless you set a custom template. |
 | `remote` | see below | Object with `maxBytes` (default 20971520), `timeoutSeconds` (default 15) and `allowPrivateHosts` (default `false`). |
 | `displayWidth` | none | `400`, `"400px"` or `"50%"`. When set, writes an HTML `<img ... width=...>` instead of `![]()`. |
 | `align` | none | `left`, `right`, `center`, `top`, `middle`, `bottom`. Writes HTML. |
