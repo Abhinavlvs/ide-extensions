@@ -34,7 +34,18 @@ pub fn render_name(template: &str, ctx: &NameCtx, slug: bool) -> String {
         .replace("{note}", &ctx.note_stem)
         .replace("{n}", &ctx.counter.to_string())
         .replace("{hash}", &hash);
-    if slug { slugify(&out) } else { out }
+    sanitize_stem(&if slug { slugify(&out) } else { out })
+}
+
+/// A file stem must stay one path component: no separators, no leading dots, never empty.
+fn sanitize_stem(s: &str) -> String {
+    let flat = s.replace(['/', '\\'], "-");
+    let trimmed = flat.trim_start_matches('.');
+    if trimmed.is_empty() {
+        "image".into()
+    } else {
+        trimmed.to_string()
+    }
 }
 
 /// Lowercase, replace runs of non-alphanumerics with `-`, trim `-`. Empty input becomes `image`.
@@ -185,5 +196,16 @@ mod tests {
             resolve(d.path(), "a", "png", OnCollision::Skip).unwrap(),
             Resolved::Existing(d.path().join("a.png"))
         );
+    }
+
+    #[test]
+    fn separators_cannot_escape_the_folder() {
+        for t in ["../../x", "/tmp/abs", "a/b", "a\\b", "..", ""] {
+            let r = render_name(t, &ctx(), false);
+            assert!(!r.contains('/') && !r.contains('\\'), "{r}");
+            assert!(!r.starts_with('.'), "{r}");
+            assert!(!r.is_empty());
+            assert_eq!(std::path::Path::new(&r).components().count(), 1, "{r}");
+        }
     }
 }

@@ -380,3 +380,43 @@ fn import_path_not_offered_for_text() {
     let t = s.titles(rng(0, 2, 2));
     assert!(!t.contains(&"Import image from path".to_string()), "{t:?}");
 }
+
+#[test]
+fn same_name_siblings_in_one_paste_are_all_kept() {
+    for policy in ["overwrite", "skip"] {
+        let d = tempfile::tempdir().unwrap();
+        let (a, b) = (d.path().join("a.png"), d.path().join("b.png"));
+        png(&a);
+        image::RgbaImage::from_pixel(8, 8, image::Rgba([0, 0, 255, 255]))
+            .save(&b)
+            .unwrap();
+        let list = format!("{}:{}", a.display(), b.display());
+        let mut s = Session::start(
+            &[("MIP_TEST_FILES", &list)],
+            json!({"name": "same", "onCollision": policy}),
+            "",
+        );
+        s.paste(rng(0, 0, 0));
+        let mut files = s.files_in("assets");
+        files.sort();
+        assert_eq!(files, vec!["same-1.png", "same.png"], "{policy}");
+        assert_eq!(
+            s.edit().0,
+            "![](assets/same.png)\n![](assets/same-1.png)",
+            "{policy}"
+        );
+    }
+}
+
+#[test]
+fn name_template_cannot_write_outside_save_folder() {
+    let (_g, img) = fake_image();
+    let mut s = Session::start(
+        &[("MIP_TEST_IMAGE", &img)],
+        json!({"name": "../escaped", "slugify": false}),
+        "",
+    );
+    s.paste(rng(0, 0, 0));
+    assert_eq!(s.files_in("assets").len(), 1);
+    assert!(!s.dir.path().join("escaped.png").exists());
+}

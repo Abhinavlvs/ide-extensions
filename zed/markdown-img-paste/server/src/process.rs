@@ -20,6 +20,8 @@ pub enum ProcessError {
     Io(String),
 }
 
+const WEBP_MAX_SIDE: u32 = 16383;
+
 #[derive(Debug)]
 pub struct RawImage {
     pub width: u32,
@@ -85,6 +87,11 @@ pub fn process(img: RawImage, opts: &ImageOpts) -> Result<Encoded, ProcessError>
     let src = RgbaImage::from_raw(w, h, img.rgba)
         .ok_or_else(|| ProcessError::Invalid("pixel buffer does not match dimensions".into()))?;
     let (tw, th) = target_size(w, h, opts);
+    if opts.format == Format::Webp && (tw > WEBP_MAX_SIDE || th > WEBP_MAX_SIDE) {
+        return Err(ProcessError::Invalid(format!(
+            "WebP supports at most {WEBP_MAX_SIDE} px per side but the image is {tw}x{th}; set maxWidth/maxHeight or use png or jpeg"
+        )));
+    }
     let rgba = if (tw, th) != (w, h) {
         imageops::resize(&src, tw, th, FilterType::Lanczos3)
     } else {
@@ -363,5 +370,23 @@ mod tests {
         std::fs::write(&p, b"%PDF").unwrap();
         let e = load(&p).unwrap_err();
         assert!(e.to_string().contains("pdf"), "{e}");
+    }
+
+    #[test]
+    fn webp_rejects_oversize_instead_of_panicking() {
+        let img = RawImage {
+            width: 17000,
+            height: 1,
+            rgba: vec![255; 17000 * 4],
+        };
+        let e = process(
+            img,
+            &ImageOpts {
+                format: Format::Webp,
+                ..opts()
+            },
+        )
+        .unwrap_err();
+        assert!(e.to_string().contains("16383"), "{e}");
     }
 }

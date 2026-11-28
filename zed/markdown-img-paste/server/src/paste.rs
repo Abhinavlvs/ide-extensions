@@ -1,5 +1,6 @@
 //! The paste and import operations: gather images, process, save, build the text edit.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -8,7 +9,7 @@ use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 
 use crate::clipboard::{self, ClipboardContent};
-use crate::config::{Config, LinkPlacement};
+use crate::config::{Config, LinkPlacement, OnCollision};
 use crate::insert::{build_edit, link_target, render_alt, render_link, save_dir};
 use crate::naming::{NameCtx, Resolved, render_name, resolve};
 use crate::process::{self, Encoded, ImageOpts, RawImage};
@@ -83,6 +84,7 @@ pub fn run(job: &Job, source: Source) -> Result<TextEdit, String> {
 
     let now = OffsetDateTime::now_local().unwrap_or_else(|_| OffsetDateTime::now_utc());
     let mut links = Vec::new();
+    let mut used: HashSet<PathBuf> = HashSet::new();
     for (i, enc) in encoded.iter().enumerate() {
         let ctx = NameCtx {
             now,
@@ -91,8 +93,13 @@ pub fn run(job: &Job, source: Source) -> Result<TextEdit, String> {
             content_hash: hex(&Sha256::digest(&enc.bytes)),
         };
         let stem = render_name(&cfg.name, &ctx, cfg.slugify);
-        let resolved = resolve(&dir, &stem, enc.ext, cfg.on_collision)
-            .map_err(|e| format!("cannot use {}: {e}", dir.display()))?;
+        let cannot_use = |e: std::io::Error| format!("cannot use {}: {e}", dir.display());
+        let mut resolved = resolve(&dir, &stem, enc.ext, cfg.on_collision).map_err(cannot_use)?;
+        // Overwrite and skip are for files from earlier pastes; never merge images of this paste.
+        let (Resolved::New(p) | Resolved::Existing(p)) = &resolved;
+        if used.contains(p) {
+            resolved = resolve(&dir, &stem, enc.ext, OnCollision::Suffix).map_err(cannot_use)?;
+        }
         let path: PathBuf = match resolved {
             Resolved::New(p) => {
                 fs::write(&p, &enc.bytes)
@@ -101,6 +108,7 @@ pub fn run(job: &Job, source: Source) -> Result<TextEdit, String> {
             }
             Resolved::Existing(p) => p,
         };
+        used.insert(path.clone());
         let target = link_target(
             job.note,
             &path,
