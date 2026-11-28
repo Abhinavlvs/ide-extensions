@@ -2,8 +2,27 @@
 
 Date: 2026-11-28. Status: approved in conversation (approach 1, v1 feature set).
 
-Updates after approval: default `name` is `img-{seq}` (img-0001.png, continuing from the
-highest number in the folder) and default `saveTo` is `md-assets/{note}` (one folder per note).
+Updates after approval (all implemented; see the README for the user-facing
+description and `docs/spike-findings.md` for what was seen in Zed):
+
+- Default `name` is `img-{seq}` (img-0001.png, continuing from the highest number
+  in the folder) and default `saveTo` is `md-assets/{note}` (one folder per note).
+- Remote images: see the addendum at the end of this file.
+- Presets: each preset (built-in or from `presets`) is one code action
+  `Paste image: <title>` that runs the paste with its overrides applied.
+- Named images: "named from selection" and "named from heading" use the text as
+  `{text}` in the file name (`namedTemplate`) and as alt text. They exist because a
+  language server cannot show a text input in Zed.
+- Link style: `align` (default `center`), `displayWidth` (px or %) and side
+  `padding` write HTML; `align: null` gives plain `![]()`. Zed's preview does not
+  draw HTML images.
+- `linkPlacement` defaults to `ownLine`, and `padding` keeps one blank line above
+  and below an image on its own line (existing blank lines count).
+- `altText` defaults to `image`.
+- The server logs to Zed's language server log (`window/logMessage`).
+- File names from templates are confined to one path component, images of one
+  paste never merge, and an edit is dropped when the note changed while the
+  action was running.
 
 ## Intent
 
@@ -80,11 +99,11 @@ settings (to be confirmed by the spike). Defaults match the table below.
 
 | Option | Default | Values |
 |--------|---------|--------|
-| `name` | `img-{timestamp}` | tokens `{timestamp}` `{date}` `{note}` `{n}` `{hash}` |
+| `name` | `img-{seq}` | tokens `{seq}` `{timestamp}` `{date}` `{note}` `{n}` `{hash}` `{text}` |
 | `slugify` | `true` | bool |
 | `onCollision` | `suffix` | `suffix`, `overwrite`, `skip` |
 | `saveTo` | `md-assets/{note}` | `same`, subfolder, `{note}.assets`, project-root-relative, absolute |
-| `linkPlacement` | `cursor` | `cursor`, `ownLine`, `replaceSelection`, `endOfFile` |
+| `linkPlacement` | `ownLine` | `cursor`, `ownLine`, `replaceSelection`, `endOfFile` |
 | `linkPath` | `relative` | `relative`, `rootRelative` |
 | `urlEncode` | `true` | bool |
 | `maxWidth`, `maxHeight` | none | px |
@@ -92,8 +111,11 @@ settings (to be confirmed by the spike). Defaults match the table below.
 | `format` | `png` | `png`, `jpeg`, `webp` |
 | `quality` | `85` | 1 to 100 (jpeg, webp) |
 | `losslessCompress` | `false` | bool (png) |
-| `altText` | empty | template string |
-| `displayWidth` | none | adds HTML `<img>` when set |
+| `altText` | `image` | template string (`{note}` `{file}` `{text}`) |
+| `displayWidth` | none | px or percent; adds HTML `<img>` when set |
+| `align` | `center` | `left` `right` `center` `top` `middle` `bottom` or `null`; HTML unless `null` |
+| `padding` | `1,1,0,0` | blank lines top/bottom, pixels left/right |
+| `presets`, `builtinPresets`, `namedTemplate` | built-ins, `true`, `{text}` | extra menu entries and the template of the named actions |
 
 ## Open risks (verify first with a throwaway spike)
 
