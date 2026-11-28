@@ -13,6 +13,8 @@ const IMAGE_EXTS: [&str; 6] = ["png", "jpg", "jpeg", "gif", "bmp", "webp"];
 pub enum ClipboardContent {
     Pixels(RawImage),
     Files(Vec<PathBuf>),
+    /// Copied text made only of `http(s)` URLs, one per line.
+    Urls(Vec<String>),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -39,7 +41,12 @@ pub fn read() -> Result<ClipboardContent, ClipboardError> {
             height: img.height as u32,
             rgba: img.bytes.into_owned(),
         })),
-        Err(arboard::Error::ContentNotAvailable) => Err(ClipboardError::NoImage),
+        Err(arboard::Error::ContentNotAvailable) => cb
+            .get_text()
+            .ok()
+            .and_then(|t| urls_from_text(&t))
+            .map(ClipboardContent::Urls)
+            .ok_or(ClipboardError::NoImage),
         Err(e) => Err(other(e)),
     }
 }
@@ -52,12 +59,33 @@ pub fn read() -> Result<ClipboardContent, ClipboardError> {
             list.split(':').map(PathBuf::from).collect(),
         ));
     }
+    if let Ok(t) = std::env::var("MIP_TEST_TEXT") {
+        return urls_from_text(&t)
+            .map(ClipboardContent::Urls)
+            .ok_or(ClipboardError::NoImage);
+    }
     match std::env::var("MIP_TEST_IMAGE") {
         Ok(p) => crate::process::load(Path::new(&p))
             .map(ClipboardContent::Pixels)
             .map_err(|e| ClipboardError::Other(e.to_string())),
         Err(_) => Err(ClipboardError::NoImage),
     }
+}
+
+/// `Some` when every non-empty line is a single `http(s)` URL.
+pub fn urls_from_text(text: &str) -> Option<Vec<String>> {
+    let urls: Vec<String> = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(String::from)
+        .collect();
+    let ok = !urls.is_empty()
+        && urls.iter().all(|u| {
+            (u.starts_with("http://") || u.starts_with("https://"))
+                && !u.contains(char::is_whitespace)
+        });
+    ok.then_some(urls)
 }
 
 /// The image file named by the selection, or by the path under the cursor.
@@ -322,5 +350,20 @@ mod tests {
         touch(d.path(), "s.png");
         let (_, r) = path_range_at("s.png", sel(0, 0, 5), d.path()).unwrap();
         assert_eq!(r, sel(0, 0, 5));
+    }
+
+    #[test]
+    fn urls_from_text_accepts_only_http_lines() {
+        assert_eq!(
+            urls_from_text("https://a.test/x.png\n  http://b.test/y \n"),
+            Some(vec![
+                "https://a.test/x.png".into(),
+                "http://b.test/y".into()
+            ])
+        );
+        assert_eq!(urls_from_text("https://a.test/x.png and more"), None);
+        assert_eq!(urls_from_text("see https://a.test/x.png"), None);
+        assert_eq!(urls_from_text("ftp://a.test/x.png"), None);
+        assert_eq!(urls_from_text("  \n"), None);
     }
 }

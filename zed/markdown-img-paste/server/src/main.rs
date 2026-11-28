@@ -14,6 +14,7 @@ fn main() -> Result<(), Box<dyn std::error::Error + Sync + Send>> {
         match clipboard::read() {
             Ok(clipboard::ClipboardContent::Pixels(i)) => println!("{}x{}", i.width, i.height),
             Ok(clipboard::ClipboardContent::Files(f)) => println!("files: {f:?}"),
+            Ok(clipboard::ClipboardContent::Urls(u)) => println!("urls: {u:?}"),
             Err(e) => println!("{e}"),
         }
         return Ok(());

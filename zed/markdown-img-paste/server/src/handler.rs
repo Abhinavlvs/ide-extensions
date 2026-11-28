@@ -19,9 +19,12 @@ use serde_json::{Value, json};
 use crate::clipboard;
 use crate::config::Config;
 use crate::paste::{self, Job, Source};
+use crate::remote;
 
 const PASTE: &str = "markdown-img-paste.paste";
 const IMPORT: &str = "markdown-img-paste.importPath";
+const DOWNLOAD: &str = "markdown-img-paste.downloadUrl";
+const LOCALIZE: &str = "markdown-img-paste.localizeAll";
 
 struct State {
     cfg: Config,
@@ -42,7 +45,12 @@ fn capabilities() -> Value {
         text_document_sync: Some(TextDocumentSyncCapability::Kind(TextDocumentSyncKind::FULL)),
         code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
         execute_command_provider: Some(ExecuteCommandOptions {
-            commands: vec![PASTE.into(), IMPORT.into()],
+            commands: vec![
+                PASTE.into(),
+                IMPORT.into(),
+                DOWNLOAD.into(),
+                LOCALIZE.into(),
+            ],
             ..Default::default()
         }),
         ..Default::default()
@@ -116,10 +124,11 @@ pub fn serve(conn: &Connection) -> Result<(), Box<dyn Error + Sync + Send>> {
 }
 
 fn show(conn: &Connection, message: String) {
-    let params = ShowMessageParams {
-        typ: MessageType::ERROR,
-        message,
-    };
+    show_as(conn, MessageType::ERROR, message);
+}
+
+fn show_as(conn: &Connection, typ: MessageType, message: String) {
+    let params = ShowMessageParams { typ, message };
     let _ = conn.sender.send(Message::Notification(Notification::new(
         "window/showMessage".into(),
         params,
@@ -200,15 +209,25 @@ fn code_actions(st: &State, params: Value) -> Result<Value, String> {
             out.push(action("Import image from path", IMPORT, uri, p.range));
         }
     }
+    if let Some(doc) = st.docs.get(uri) {
+        if remote::ref_at(doc, p.range).is_some() {
+            out.push(action("Download image from URL", DOWNLOAD, uri, p.range));
+        }
+        if !remote::find_image_refs(doc).is_empty() {
+            out.push(action("Localize all remote images", LOCALIZE, uri, p.range));
+        }
+    }
     serde_json::to_value(out).map_err(|e| e.to_string())
 }
 
 fn execute(conn: &Connection, st: &mut State, params: Value) {
-    let result = (|| -> Result<(String, lsp_types::TextEdit), String> {
+    let result = (|| -> Result<(String, paste::Outcome), String> {
         let p: ExecuteCommandParams = serde_json::from_value(params).map_err(|e| e.to_string())?;
         let source = match p.command.as_str() {
             PASTE => Source::Clipboard,
             IMPORT => Source::Path,
+            DOWNLOAD => Source::Url,
+            LOCALIZE => Source::AllRemote,
             other => return Err(format!("unknown command {other}")),
         };
         let uri = p
@@ -235,17 +254,25 @@ fn execute(conn: &Connection, st: &mut State, params: Value) {
             project_root: root.map(|r| r.as_path()),
             range,
         };
-        paste::run(&job, source).map(|edit| (uri, edit))
+        paste::run(&job, source).map(|out| (uri, out))
     })();
     match result {
-        Ok((uri, edit)) => {
+        Ok((uri, out)) => {
             let Ok(key) = Uri::from_str(&uri) else {
                 return show(conn, format!("markdown-img-paste: bad document uri {uri}"));
             };
+            if !out.warnings.is_empty() {
+                let n = out.warnings.len();
+                let msg = format!(
+                    "{n} image(s) were not downloaded: {}",
+                    paste::summarize(&out.warnings)
+                );
+                show_as(conn, MessageType::WARNING, msg);
+            }
             let params = ApplyWorkspaceEditParams {
                 label: Some("Paste image".into()),
                 edit: WorkspaceEdit {
-                    changes: Some(HashMap::from([(key, vec![edit])])),
+                    changes: Some(HashMap::from([(key, out.edits)])),
                     ..Default::default()
                 },
             };

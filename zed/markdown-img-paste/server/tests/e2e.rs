@@ -2,8 +2,10 @@
 //! Drives the real server binary over stdio with a fake clipboard (MIP_TEST_IMAGE / MIP_TEST_FILES).
 
 use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
 use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 
@@ -419,4 +421,211 @@ fn name_template_cannot_write_outside_save_folder() {
     s.paste(rng(0, 0, 0));
     assert_eq!(s.files_in("assets").len(), 1);
     assert!(!s.dir.path().join("escaped.png").exists());
+}
+
+/// Tiny HTTP server: routes are (path, status, body). Returns the base URL and the list of requested paths.
+fn http_server(routes: Vec<(&'static str, u16, Vec<u8>)>) -> (String, Arc<Mutex<Vec<String>>>) {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+    let hits = Arc::new(Mutex::new(Vec::new()));
+    let h = hits.clone();
+    std::thread::spawn(move || {
+        for conn in l.incoming() {
+            let Ok(mut c) = conn else { continue };
+            let mut buf = [0u8; 4096];
+            let n = c.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let path = req.split_whitespace().nth(1).unwrap_or("/").to_string();
+            h.lock().unwrap().push(path.clone());
+            let (status, body) = routes
+                .iter()
+                .find(|r| r.0 == path)
+                .map(|r| (r.1, r.2.clone()))
+                .unwrap_or((404, vec![]));
+            let head = format!(
+                "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = c.write_all(head.as_bytes());
+            let _ = c.write_all(&body);
+        }
+    });
+    (base, hits)
+}
+
+fn png_bytes(rgb: [u8; 3]) -> Vec<u8> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(8, 8, image::Rgba([rgb[0], rgb[1], rgb[2], 255]))
+        .write_to(&mut out, image::ImageFormat::Png)
+        .unwrap();
+    out.into_inner()
+}
+
+fn remote_opts(extra: Value) -> Value {
+    let mut o = json!({"name": "dl", "remote": {"allowPrivateHosts": true}});
+    for (k, v) in extra.as_object().unwrap() {
+        o[k] = v.clone();
+    }
+    o
+}
+
+impl Session {
+    fn all_edits(&self) -> Vec<Value> {
+        self.edits
+            .iter()
+            .flat_map(|e| {
+                e["edit"]["changes"][&self.uri]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default()
+            })
+            .collect()
+    }
+}
+
+#[test]
+fn download_url_replaces_only_the_markdown_url() {
+    let (base, _) = http_server(vec![("/a.png", 200, png_bytes([1, 2, 3]))]);
+    let doc = format!("![alt]({base}/a.png \"title\")");
+    let start = "![alt](".len() as u32;
+    let end = start + format!("{base}/a.png").len() as u32;
+    let mut s = Session::start(&[], remote_opts(json!({})), &doc);
+    assert!(
+        s.titles(rng(0, start + 2, start + 2))
+            .contains(&"Download image from URL".to_string())
+    );
+    s.exec(
+        "markdown-img-paste.downloadUrl",
+        rng(0, start + 2, start + 2),
+    );
+    let (text, range) = s.edit();
+    assert_eq!(text, "assets/dl.png");
+    assert_eq!(range, rng(0, start, end));
+    assert_eq!(s.files_in("assets"), vec!["dl.png"]);
+}
+
+#[test]
+fn download_bare_url_becomes_a_full_link() {
+    let (base, _) = http_server(vec![("/a.png", 200, png_bytes([1, 2, 3]))]);
+    let doc = format!("see {base}/a.png ok");
+    let mut s = Session::start(&[], remote_opts(json!({})), &doc);
+    s.exec("markdown-img-paste.downloadUrl", rng(0, 8, 8));
+    assert_eq!(s.edit().0, "![](assets/dl.png)");
+}
+
+#[test]
+fn localize_all_fetches_each_url_once_and_reports_failures() {
+    let (base, hits) = http_server(vec![
+        ("/a.png", 200, png_bytes([1, 0, 0])),
+        ("/b.png", 200, png_bytes([0, 1, 0])),
+    ]);
+    let doc = format!(
+        "![]({base}/a.png)\n![x]({base}/a.png)\n<img src=\"{base}/b.png\" width=\"5\">\n![]({base}/missing.png)\n"
+    );
+    let mut s = Session::start(&[], remote_opts(json!({"name": "r-{n}"})), &doc);
+    s.exec("markdown-img-paste.localizeAll", rng(0, 0, 0));
+    let edits = s.all_edits();
+    assert_eq!(edits.len(), 3, "{edits:?}");
+    let mut files = s.files_in("assets");
+    files.sort();
+    assert_eq!(files, vec!["r-1.png", "r-2.png"]);
+    let a_hits = hits
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|p| *p == "/a.png")
+        .count();
+    assert_eq!(a_hits, 1, "same URL must be fetched once");
+    assert!(
+        s.messages().iter().any(|m| m.contains("missing.png")),
+        "{:?}",
+        s.messages()
+    );
+    assert!(
+        edits
+            .iter()
+            .all(|e| e["newText"] == "assets/r-1.png" || e["newText"] == "assets/r-2.png")
+    );
+}
+
+#[test]
+fn localize_all_with_nothing_to_do_says_so() {
+    let mut s = Session::start(&[], remote_opts(json!({})), "plain text\n![](local.png)");
+    s.exec("markdown-img-paste.localizeAll", rng(0, 0, 0));
+    assert!(s.edits.is_empty());
+    assert!(
+        s.messages().iter().any(|m| m.contains("no remote images")),
+        "{:?}",
+        s.messages()
+    );
+}
+
+#[test]
+fn paste_copied_url_downloads_it() {
+    let (base, _) = http_server(vec![("/a.png", 200, png_bytes([9, 9, 9]))]);
+    let url = format!("{base}/a.png");
+    let mut s = Session::start(&[("MIP_TEST_TEXT", &url)], remote_opts(json!({})), "");
+    s.paste(rng(0, 0, 0));
+    assert_eq!(s.edit().0, "![](assets/dl.png)");
+    assert_eq!(s.files_in("assets"), vec!["dl.png"]);
+}
+
+#[test]
+fn copied_text_that_is_not_a_url_is_no_image() {
+    let mut s = Session::start(
+        &[("MIP_TEST_TEXT", "just some words")],
+        remote_opts(json!({})),
+        "",
+    );
+    s.paste(rng(0, 0, 0));
+    assert!(s.edits.is_empty());
+    assert!(
+        s.messages().iter().any(|m| m.contains("no image")),
+        "{:?}",
+        s.messages()
+    );
+}
+
+#[test]
+fn url_that_is_not_an_image_is_rejected() {
+    let (base, _) = http_server(vec![("/page.png", 200, b"<html>hi</html>".to_vec())]);
+    let doc = format!("{base}/page.png");
+    let mut s = Session::start(&[], remote_opts(json!({})), &doc);
+    s.exec("markdown-img-paste.downloadUrl", rng(0, 3, 3));
+    assert!(s.edits.is_empty());
+    assert!(
+        s.messages().iter().any(|m| m.contains("not an image")),
+        "{:?}",
+        s.messages()
+    );
+    assert!(s.files_in("assets").is_empty());
+}
+
+#[test]
+fn loopback_is_blocked_unless_allowed() {
+    let (base, hits) = http_server(vec![("/a.png", 200, png_bytes([1, 2, 3]))]);
+    let doc = format!("{base}/a.png");
+    let mut s = Session::start(&[], json!({"name": "dl"}), &doc);
+    s.exec("markdown-img-paste.downloadUrl", rng(0, 3, 3));
+    assert!(s.edits.is_empty());
+    assert!(
+        s.messages().iter().any(|m| m.contains("private")),
+        "{:?}",
+        s.messages()
+    );
+    assert!(
+        hits.lock().unwrap().is_empty(),
+        "the server must never be contacted"
+    );
+}
+
+#[test]
+fn download_not_offered_without_a_url() {
+    let mut s = Session::start(&[], remote_opts(json!({})), "plain ![](local.png)");
+    let t = s.titles(rng(0, 3, 3));
+    assert!(!t.contains(&"Download image from URL".to_string()), "{t:?}");
+    assert!(
+        !t.contains(&"Localize all remote images".to_string()),
+        "{t:?}"
+    );
 }

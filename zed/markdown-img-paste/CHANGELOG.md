@@ -7,6 +7,9 @@ All notable changes to this extension are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Remote images: "Download image from URL", "Localize all remote images", and
+  pasting a copied URL. Guarded against internal addresses, with size, time and
+  redirect limits (`remote` settings).
 - "Paste image from clipboard" code action for Markdown, reading pixels or
   copied files from the clipboard.
 - "Import image from path" code action for a selected or under-cursor path.

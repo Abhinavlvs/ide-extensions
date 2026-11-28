@@ -19,6 +19,20 @@ Two code actions appear in Markdown buffers:
   and the path text is replaced by the link. In Zed, the project panel's
   "Copy Path" followed by a paste gives you a path to import.
 
+- **Download image from URL**: shown when the cursor or selection is on a remote
+  image: `![](https://...)`, `<img src="https://...">`, or a bare `https://...`
+  URL that ends in an image extension. The image is downloaded into your save
+  folder. For `![alt](url "title")` and `<img>` only the URL is replaced, so alt
+  text, titles and sizes are kept. A bare URL becomes a full link.
+- **Localize all remote images**: does the same for every remote image in the
+  file. The same URL is downloaded once. If some fail, the others are still
+  localized and a message lists what failed.
+- **Paste a copied URL**: if the clipboard holds no image or files but only
+  `http(s)` URLs (one per line), **Paste image from clipboard** downloads them.
+
+Nothing is downloaded unless you run one of these actions. Opening a note never
+makes a network request.
+
 True drag and drop is not available to extensions. Copy the file and use the
 paste action, or paste its path and use the import action.
 
@@ -82,10 +96,24 @@ An invalid value shows an error message and the defaults are used.
 | `quality` | `85` | `1` to `100`, for `jpeg` and `webp`. |
 | `losslessCompress` | `false` | Optimise PNG output (slower). |
 | `altText` | empty | Template with `{note}` and `{file}`. |
+| `remote` | see below | Object with `maxBytes` (default 20971520), `timeoutSeconds` (default 15) and `allowPrivateHosts` (default `false`). |
 | `displayWidth` | none | When set, writes `<img src=... alt=... width=N>` instead of `![]()`. |
 
 Importing a GIF or other supported file re-encodes it to the configured format;
 animated GIFs keep only the first frame.
+
+### Remote downloads: limits
+
+- Only `http` and `https`. At most 5 redirects, no cookies or credentials, no
+  proxy support.
+- Addresses are checked where the connection is made, so redirects and DNS
+  tricks cannot reach loopback, private (10/8, 172.16/12, 192.168/16),
+  link-local (including 169.254.169.254), CGNAT, multicast or unspecified
+  addresses. Set `remote.allowPrivateHosts` to `true` only if you need to fetch
+  from an internal server.
+- The body must decode as png, jpeg, gif, bmp or webp. SVG and HTML pages are
+  rejected.
+- Downloads are re-encoded with your `format`, `maxWidth` and `scale` settings.
 
 ## Manual checks
 
