@@ -110,3 +110,36 @@ and document the keybinding limitation.
 
 Crate choices for LSP (`lsp-server` or `tower-lsp`), WebP encoder, test layout,
 CI workflow (fmt, clippy, test on macOS).
+
+## Addendum: remote images (approved 2026-11-28)
+
+Goal: keep a local copy of images that a note references by `http(s)` URL.
+
+Three entry points, all reusing the existing pipeline (decode, resize,
+re-encode, name template, save folder, collision rules):
+
+1. **Download image from URL**: code action when the cursor or selection is on
+   an image reference (`![](url)`, `<img src="url">`) or a bare URL that ends in
+   an image extension. For a reference only the URL is replaced with the local
+   link target, so alt text, titles and sizes are kept. A bare URL is replaced
+   by a full link.
+2. **Localize all remote images**: code action that does the same for every
+   reference in the file. The same URL is fetched once. Failures do not stop the
+   others; a message lists what failed.
+3. **Paste a copied URL**: when the clipboard holds no files and no pixels but
+   text that is one or more `http(s)` URLs (one per line), the paste action
+   fetches them.
+
+Non-goals: fetching automatically on open (it would send requests and rewrite a
+note without being asked), SVG and other non-bitmap types, cookies or
+credentials, proxies.
+
+Safety rules (each has a test): only `http` and `https`; addresses are checked
+in the DNS resolver that the connection uses, so redirects and DNS rebinding
+cannot reach loopback, private, link-local (including cloud metadata),
+CGNAT, multicast or unspecified addresses unless `remote.allowPrivateHosts` is
+true; at most 5 redirects; body size cap; timeout; the bytes must decode as
+png, jpeg, gif, bmp or webp.
+
+New settings (object `remote`): `maxBytes` (default 20971520), `timeoutSeconds`
+(default 15), `allowPrivateHosts` (default false).
