@@ -2,6 +2,9 @@
 name = "markdown-img-paste-server"
 version = "0.1.0"
 edition = "2024"
+description = "Language server behind the Markdown Image Paste Zed extension"
+license = "MIT"
+publish = false
 
 [dependencies]
 arboard = { version = "3.7.0", features = ["image-data"] }

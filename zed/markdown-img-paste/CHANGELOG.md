@@ -1,0 +1,15 @@
+# Changelog
+
+All notable changes to this extension are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+- "Paste image from clipboard" code action for Markdown, reading pixels or
+  copied files from the clipboard.
+- "Import image from path" code action for a selected or under-cursor path.
+- Settings for file name template, save location, link placement and style,
+  max size and scale, output format and quality, alt text and collision
+  handling.

@@ -1,0 +1,48 @@
+name: zed/markdown-img-paste
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "zed/markdown-img-paste/**"
+      - ".github/workflows/zed-markdown-img-paste.yml"
+  pull_request:
+    paths:
+      - "zed/markdown-img-paste/**"
+      - ".github/workflows/zed-markdown-img-paste.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt clippy
+          rustup default stable
+          rustup target add wasm32-wasip2
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            zed/markdown-img-paste/target
+            zed/markdown-img-paste/server/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('zed/markdown-img-paste/**/Cargo.lock') }}
+      - name: Server fmt
+        working-directory: zed/markdown-img-paste/server
+        run: cargo fmt --check
+      - name: Server clippy
+        working-directory: zed/markdown-img-paste/server
+        run: cargo clippy --all-targets --features test-clipboard -- -D warnings
+      - name: Server tests
+        working-directory: zed/markdown-img-paste/server
+        run: cargo test --features test-clipboard
+      - name: Extension fmt
+        working-directory: zed/markdown-img-paste
+        run: cargo fmt --check
+      - name: Extension build
+        working-directory: zed/markdown-img-paste
+        run: cargo build --release --target wasm32-wasip2
