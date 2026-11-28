@@ -111,7 +111,7 @@ impl Default for Config {
             name: "img-{seq}".into(),
             slugify: true,
             on_collision: OnCollision::Suffix,
-            save_to: "assets".into(),
+            save_to: "md-assets/{note}".into(),
             link_placement: LinkPlacement::Cursor,
             link_path: LinkPath::Relative,
             url_encode: true,
@@ -200,7 +200,7 @@ mod tests {
     fn defaults_from_null() {
         let c = Config::from_value(&serde_json::Value::Null).unwrap();
         assert_eq!(c.name, "img-{seq}");
-        assert_eq!(c.save_to, "assets");
+        assert_eq!(c.save_to, "md-assets/{note}");
         assert_eq!(c.format, Format::Png);
         assert_eq!(c.quality, 85);
         assert_eq!(c.scale, 1.0);

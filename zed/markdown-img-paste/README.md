@@ -69,7 +69,7 @@ Add to Zed `settings.json`:
     "markdown-img-paste": {
       "initialization_options": {
         "name": "{note}-{date}-{n}",
-        "saveTo": "{note}.assets",
+        "saveTo": "images/{note}",
         "maxWidth": 1200,
         "format": "webp",
         "quality": 80
@@ -86,7 +86,7 @@ An invalid value shows an error message and the defaults are used.
 | `name` | `img-{seq}` | Tokens: `{seq}` (next number in the save folder, 4 digits: `0001`, `0022`, `9999`; counts files of any type and continues from the highest, so it never reuses or reorders; 5 digits from 10000), `{timestamp}` (`20261128-142501`), `{date}` (`2026-11-28`), `{note}` (note file name without extension), `{n}` (1-based position within one paste), `{hash}` (first 8 hex chars of the content hash). Unknown tokens stay literal. |
 | `slugify` | `true` | Lowercase the name and replace runs of other characters with `-`. |
 | `onCollision` | `suffix` | `suffix` (`name-1.png`), `overwrite`, `skip` (reuse the existing file). |
-| `saveTo` | `assets` | `same` (note's folder), a folder relative to the note, `{note}.assets`, `@/dir` (relative to the project root), or an absolute path. |
+| `saveTo` | `md-assets/{note}` | `{note}` is the note's file name without extension, so `notes.md` saves to `md-assets/notes/` next to it and each note gets its own folder and its own `{seq}` counter. Other values: `same` (note's folder), any folder relative to the note, `{note}.assets`, `@/dir` (relative to the project root), or an absolute path. |
 | `linkPlacement` | `cursor` | `cursor`, `ownLine`, `replaceSelection`, `endOfFile`. |
 | `linkPath` | `relative` | `relative` or `rootRelative` (leading `/` from the project root). |
 | `urlEncode` | `true` | Percent-encode spaces and non-ASCII characters in the link. |

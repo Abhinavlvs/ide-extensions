@@ -220,10 +220,10 @@ fn paste_writes_file_and_edits() {
     let mut s = Session::start(&[("MIP_TEST_IMAGE", &img)], Value::Null, "hello");
     s.paste(rng(0, 5, 5));
     let (text, range) = s.edit();
-    let files = s.files_in("assets");
+    let files = s.files_in("md-assets/note");
     assert_eq!(files.len(), 1, "{files:?}");
     assert!(files[0].starts_with("img-") && files[0].ends_with(".png"));
-    assert_eq!(text, format!("![](assets/{})", files[0]));
+    assert_eq!(text, format!("![](md-assets/note/{})", files[0]));
     assert_eq!(range, rng(0, 5, 5));
 }
 
@@ -257,7 +257,7 @@ fn unsaved_buffer_message() {
         "{:?}",
         s.messages()
     );
-    assert!(s.files_in("assets").is_empty());
+    assert!(s.files_in("md-assets/note").is_empty());
 }
 
 #[test]
@@ -294,7 +294,7 @@ fn bad_config_message_then_defaults() {
         "{:?}",
         s.messages()
     );
-    assert_eq!(s.files_in("assets").len(), 1);
+    assert_eq!(s.files_in("md-assets/note").len(), 1);
 }
 
 #[test]
@@ -316,10 +316,13 @@ fn paste_copied_files() {
     let list = format!("{}:{}", a.display(), b.display());
     let mut s = Session::start(&[("MIP_TEST_FILES", &list)], json!({"name": "f-{n}"}), "");
     s.paste(rng(0, 0, 0));
-    let mut files = s.files_in("assets");
+    let mut files = s.files_in("md-assets/note");
     files.sort();
     assert_eq!(files, vec!["f-1.png", "f-2.png"]);
-    assert_eq!(s.edit().0, "![](assets/f-1.png)\n![](assets/f-2.png)");
+    assert_eq!(
+        s.edit().0,
+        "![](md-assets/note/f-1.png)\n![](md-assets/note/f-2.png)"
+    );
 }
 
 #[test]
@@ -336,7 +339,7 @@ fn unsupported_file_message() {
         "{:?}",
         s.messages()
     );
-    assert!(s.files_in("assets").is_empty());
+    assert!(s.files_in("md-assets/note").is_empty());
 }
 
 fn doc_with_path(path: &str) -> (String, usize) {
@@ -358,9 +361,9 @@ fn import_path_replaces_selection() {
     );
     s.exec("markdown-img-paste.importPath", sel.clone());
     let (text, range) = s.edit();
-    assert_eq!(text, "![](assets/imp.png)");
+    assert_eq!(text, "![](md-assets/note/imp.png)");
     assert_eq!(range, sel);
-    assert_eq!(s.files_in("assets"), vec!["imp.png"]);
+    assert_eq!(s.files_in("md-assets/note"), vec!["imp.png"]);
     assert!(p.is_file(), "source must be kept");
 }
 
@@ -399,12 +402,12 @@ fn same_name_siblings_in_one_paste_are_all_kept() {
             "",
         );
         s.paste(rng(0, 0, 0));
-        let mut files = s.files_in("assets");
+        let mut files = s.files_in("md-assets/note");
         files.sort();
         assert_eq!(files, vec!["same-1.png", "same.png"], "{policy}");
         assert_eq!(
             s.edit().0,
-            "![](assets/same.png)\n![](assets/same-1.png)",
+            "![](md-assets/note/same.png)\n![](md-assets/note/same-1.png)",
             "{policy}"
         );
     }
@@ -419,7 +422,7 @@ fn name_template_cannot_write_outside_save_folder() {
         "",
     );
     s.paste(rng(0, 0, 0));
-    assert_eq!(s.files_in("assets").len(), 1);
+    assert_eq!(s.files_in("md-assets/note").len(), 1);
     assert!(!s.dir.path().join("escaped.png").exists());
 }
 
@@ -499,9 +502,9 @@ fn download_url_replaces_only_the_markdown_url() {
         rng(0, start + 2, start + 2),
     );
     let (text, range) = s.edit();
-    assert_eq!(text, "assets/dl.png");
+    assert_eq!(text, "md-assets/note/dl.png");
     assert_eq!(range, rng(0, start, end));
-    assert_eq!(s.files_in("assets"), vec!["dl.png"]);
+    assert_eq!(s.files_in("md-assets/note"), vec!["dl.png"]);
 }
 
 #[test]
@@ -510,7 +513,7 @@ fn download_bare_url_becomes_a_full_link() {
     let doc = format!("see {base}/a.png ok");
     let mut s = Session::start(&[], remote_opts(json!({})), &doc);
     s.exec("markdown-img-paste.downloadUrl", rng(0, 8, 8));
-    assert_eq!(s.edit().0, "![](assets/dl.png)");
+    assert_eq!(s.edit().0, "![](md-assets/note/dl.png)");
 }
 
 #[test]
@@ -526,7 +529,7 @@ fn localize_all_fetches_each_url_once_and_reports_failures() {
     s.exec("markdown-img-paste.localizeAll", rng(0, 0, 0));
     let edits = s.all_edits();
     assert_eq!(edits.len(), 3, "{edits:?}");
-    let mut files = s.files_in("assets");
+    let mut files = s.files_in("md-assets/note");
     files.sort();
     assert_eq!(files, vec!["r-1.png", "r-2.png"]);
     let a_hits = hits
@@ -544,7 +547,8 @@ fn localize_all_fetches_each_url_once_and_reports_failures() {
     assert!(
         edits
             .iter()
-            .all(|e| e["newText"] == "assets/r-1.png" || e["newText"] == "assets/r-2.png")
+            .all(|e| e["newText"] == "md-assets/note/r-1.png"
+                || e["newText"] == "md-assets/note/r-2.png")
     );
 }
 
@@ -566,8 +570,8 @@ fn paste_copied_url_downloads_it() {
     let url = format!("{base}/a.png");
     let mut s = Session::start(&[("MIP_TEST_TEXT", &url)], remote_opts(json!({})), "");
     s.paste(rng(0, 0, 0));
-    assert_eq!(s.edit().0, "![](assets/dl.png)");
-    assert_eq!(s.files_in("assets"), vec!["dl.png"]);
+    assert_eq!(s.edit().0, "![](md-assets/note/dl.png)");
+    assert_eq!(s.files_in("md-assets/note"), vec!["dl.png"]);
 }
 
 #[test]
@@ -598,7 +602,7 @@ fn url_that_is_not_an_image_is_rejected() {
         "{:?}",
         s.messages()
     );
-    assert!(s.files_in("assets").is_empty());
+    assert!(s.files_in("md-assets/note").is_empty());
 }
 
 #[test]
@@ -637,9 +641,9 @@ fn default_names_are_sequential() {
     for n in 1..=3 {
         s.edits.clear();
         s.paste(rng(0, 0, 0));
-        assert_eq!(s.edit().0, format!("![](assets/img-{n:04}.png)"));
+        assert_eq!(s.edit().0, format!("![](md-assets/note/img-{n:04}.png)"));
     }
-    let mut files = s.files_in("assets");
+    let mut files = s.files_in("md-assets/note");
     files.sort();
     assert_eq!(files, vec!["img-0001.png", "img-0002.png", "img-0003.png"]);
 }
@@ -648,10 +652,10 @@ fn default_names_are_sequential() {
 fn sequence_continues_after_existing_files_of_any_type() {
     let (_g, img) = fake_image();
     let mut s = Session::start(&[("MIP_TEST_IMAGE", &img)], Value::Null, "");
-    std::fs::create_dir_all(s.dir.path().join("assets")).unwrap();
-    std::fs::write(s.dir.path().join("assets/img-0022.jpg"), b"x").unwrap();
+    std::fs::create_dir_all(s.dir.path().join("md-assets/note")).unwrap();
+    std::fs::write(s.dir.path().join("md-assets/note/img-0022.jpg"), b"x").unwrap();
     s.paste(rng(0, 0, 0));
-    assert_eq!(s.edit().0, "![](assets/img-0023.png)");
+    assert_eq!(s.edit().0, "![](md-assets/note/img-0023.png)");
 }
 
 #[test]
@@ -665,6 +669,6 @@ fn copied_files_get_consecutive_numbers_in_order() {
     s.paste(rng(0, 0, 0));
     assert_eq!(
         s.edit().0,
-        "![](assets/img-0001.png)\n![](assets/img-0002.png)"
+        "![](md-assets/note/img-0001.png)\n![](md-assets/note/img-0002.png)"
     );
 }

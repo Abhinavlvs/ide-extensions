@@ -2,6 +2,9 @@
 
 Date: 2026-11-28. Status: approved in conversation (approach 1, v1 feature set).
 
+Updates after approval: default `name` is `img-{seq}` (img-0001.png, continuing from the
+highest number in the folder) and default `saveTo` is `md-assets/{note}` (one folder per note).
+
 ## Intent
 
 Zed's built-in image paste into Markdown saves `image.png` next to the note and
@@ -80,7 +83,7 @@ settings (to be confirmed by the spike). Defaults match the table below.
 | `name` | `img-{timestamp}` | tokens `{timestamp}` `{date}` `{note}` `{n}` `{hash}` |
 | `slugify` | `true` | bool |
 | `onCollision` | `suffix` | `suffix`, `overwrite`, `skip` |
-| `saveTo` | `assets` | `same`, subfolder, `{note}.assets`, project-root-relative, absolute |
+| `saveTo` | `md-assets/{note}` | `same`, subfolder, `{note}.assets`, project-root-relative, absolute |
 | `linkPlacement` | `cursor` | `cursor`, `ownLine`, `replaceSelection`, `endOfFile` |
 | `linkPath` | `relative` | `relative`, `rootRelative` |
 | `urlEncode` | `true` | bool |
