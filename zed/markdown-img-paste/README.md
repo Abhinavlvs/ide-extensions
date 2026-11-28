@@ -108,6 +108,8 @@ An invalid value shows an error message and the defaults are used.
 | `altText` | empty | Template with `{note}` and `{file}`. |
 | `remote` | see below | Object with `maxBytes` (default 20971520), `timeoutSeconds` (default 15) and `allowPrivateHosts` (default `false`). |
 | `displayWidth` | none | `400`, `"400px"` or `"50%"`. When set, writes an HTML `<img ... width=...>` instead of `![]()`. |
+| `align` | none | `left`, `right`, `center`, `top`, `middle`, `bottom`. Writes HTML. |
+| `presets`, `builtinPresets`, `namedTemplate` | see "Presets and alignment" | Extra menu entries, whether to keep the built-in ones, and the name template of the two "named" actions. |
 
 Importing a GIF or other supported file re-encodes it to the configured format;
 animated GIFs keep only the first frame.
