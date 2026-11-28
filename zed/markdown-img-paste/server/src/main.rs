@@ -5,6 +5,7 @@ mod insert;
 mod naming;
 mod paste;
 mod process;
+mod remote;
 
 use lsp_server::Connection;
 

@@ -66,6 +66,17 @@ pub fn load(path: &Path) -> Result<RawImage, ProcessError> {
     })
 }
 
+/// Decode image bytes by content (not by name). Only png, jpeg, gif, bmp and webp are accepted.
+pub fn decode(bytes: &[u8]) -> Result<RawImage, ProcessError> {
+    use image::ImageFormat as F;
+    match image::guess_format(bytes) {
+        Ok(F::Png | F::Jpeg | F::Gif | F::Bmp | F::WebP) => {}
+        _ => return Err(ProcessError::Invalid("not an image (png, jpeg, gif, bmp or webp expected)".into())),
+    }
+    let rgba = image::load_from_memory(bytes).map_err(|e| ProcessError::Invalid(e.to_string()))?.to_rgba8();
+    Ok(RawImage { width: rgba.width(), height: rgba.height(), rgba: rgba.into_raw() })
+}
+
 fn target_size(w: u32, h: u32, opts: &ImageOpts) -> (u32, u32) {
     let scaled = |v: u32, f: f64| ((v as f64 * f).round() as u32).max(1);
     let (w1, h1) = (scaled(w, opts.scale as f64), scaled(h, opts.scale as f64));
@@ -388,5 +399,24 @@ mod tests {
         )
         .unwrap_err();
         assert!(e.to_string().contains("16383"), "{e}");
+    }
+
+    #[test]
+    fn decode_png() {
+        let e = process(noisy(16, 8), &opts()).unwrap();
+        let raw = decode(&e.bytes).unwrap();
+        assert_eq!((raw.width, raw.height), (16, 8));
+        assert_eq!(raw.rgba.len(), 16 * 8 * 4);
+    }
+
+    #[test]
+    fn decode_rejects_text() {
+        assert!(decode(b"<html>not an image</html>").is_err());
+    }
+
+    #[test]
+    fn decode_rejects_svg() {
+        let e = decode(b"<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>").unwrap_err();
+        assert!(e.to_string().to_lowercase().contains("image"), "{e}");
     }
 }
