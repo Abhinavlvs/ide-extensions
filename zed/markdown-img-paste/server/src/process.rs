@@ -71,10 +71,20 @@ pub fn decode(bytes: &[u8]) -> Result<RawImage, ProcessError> {
     use image::ImageFormat as F;
     match image::guess_format(bytes) {
         Ok(F::Png | F::Jpeg | F::Gif | F::Bmp | F::WebP) => {}
-        _ => return Err(ProcessError::Invalid("not an image (png, jpeg, gif, bmp or webp expected)".into())),
+        _ => {
+            return Err(ProcessError::Invalid(
+                "not an image (png, jpeg, gif, bmp or webp expected)".into(),
+            ));
+        }
     }
-    let rgba = image::load_from_memory(bytes).map_err(|e| ProcessError::Invalid(e.to_string()))?.to_rgba8();
-    Ok(RawImage { width: rgba.width(), height: rgba.height(), rgba: rgba.into_raw() })
+    let rgba = image::load_from_memory(bytes)
+        .map_err(|e| ProcessError::Invalid(e.to_string()))?
+        .to_rgba8();
+    Ok(RawImage {
+        width: rgba.width(),
+        height: rgba.height(),
+        rgba: rgba.into_raw(),
+    })
 }
 
 fn target_size(w: u32, h: u32, opts: &ImageOpts) -> (u32, u32) {

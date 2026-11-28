@@ -43,6 +43,48 @@ pub struct ConfigError {
     pub reason: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RemoteCfg {
+    pub max_bytes: u64,
+    pub timeout_secs: u64,
+    pub allow_private: bool,
+}
+
+impl Default for RemoteCfg {
+    fn default() -> Self {
+        RemoteCfg {
+            max_bytes: 20 * 1024 * 1024,
+            timeout_secs: 15,
+            allow_private: false,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RemoteRaw {
+    max_bytes: Option<u64>,
+    timeout_seconds: Option<u64>,
+    allow_private_hosts: Option<bool>,
+}
+
+fn parse_remote(v: &Value) -> Result<RemoteCfg, ConfigError> {
+    let raw: RemoteRaw = parse("remote", v)?;
+    let d = RemoteCfg::default();
+    let out = RemoteCfg {
+        max_bytes: raw.max_bytes.unwrap_or(d.max_bytes),
+        timeout_secs: raw.timeout_seconds.unwrap_or(d.timeout_secs),
+        allow_private: raw.allow_private_hosts.unwrap_or(d.allow_private),
+    };
+    if out.max_bytes == 0 {
+        return Err(bad("maxBytes", "must be greater than 0"));
+    }
+    if out.timeout_secs == 0 {
+        return Err(bad("timeoutSeconds", "must be greater than 0"));
+    }
+    Ok(out)
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
     pub name: String,
@@ -60,6 +102,7 @@ pub struct Config {
     pub lossless_compress: bool,
     pub alt_text: String,
     pub display_width: Option<u32>,
+    pub remote: RemoteCfg,
 }
 
 impl Default for Config {
@@ -80,6 +123,7 @@ impl Default for Config {
             lossless_compress: false,
             alt_text: String::new(),
             display_width: None,
+            remote: RemoteCfg::default(),
         }
     }
 }
@@ -124,6 +168,7 @@ impl Config {
                 "losslessCompress" => c.lossless_compress = parse(key, val)?,
                 "altText" => c.alt_text = parse(key, val)?,
                 "displayWidth" => c.display_width = parse(key, val)?,
+                "remote" => c.remote = parse_remote(val)?,
                 other => return Err(bad(other, "unknown setting")),
             }
         }
@@ -197,5 +242,41 @@ mod tests {
     fn rejects_bad_quality() {
         let e = Config::from_value(&json!({"quality": 0})).unwrap_err();
         assert!(e.to_string().contains("quality"), "{e}");
+    }
+
+    #[test]
+    fn remote_defaults() {
+        let c = Config::from_value(&serde_json::Value::Null).unwrap();
+        assert_eq!(
+            c.remote,
+            RemoteCfg {
+                max_bytes: 20_971_520,
+                timeout_secs: 15,
+                allow_private: false
+            }
+        );
+    }
+
+    #[test]
+    fn remote_overrides_apply_partially() {
+        let c =
+            Config::from_value(&json!({"remote": {"maxBytes": 1000, "allowPrivateHosts": true}}))
+                .unwrap();
+        assert_eq!(
+            c.remote,
+            RemoteCfg {
+                max_bytes: 1000,
+                timeout_secs: 15,
+                allow_private: true
+            }
+        );
+    }
+
+    #[test]
+    fn remote_rejects_unknown_and_zero() {
+        let e = Config::from_value(&json!({"remote": {"nope": 1}})).unwrap_err();
+        assert!(e.to_string().contains("remote"), "{e}");
+        let e = Config::from_value(&json!({"remote": {"timeoutSeconds": 0}})).unwrap_err();
+        assert!(e.to_string().contains("timeoutSeconds"), "{e}");
     }
 }
