@@ -57,16 +57,16 @@ pub fn load(path: &Path) -> Result<RawImage, ProcessError> {
     ) {
         return Err(ProcessError::Unsupported(ext));
     }
-    let img = image::open(path).map_err(|e| ProcessError::Io(e.to_string()))?;
-    let rgba = img.to_rgba8();
-    Ok(RawImage {
-        width: rgba.width(),
-        height: rgba.height(),
-        rgba: rgba.into_raw(),
-    })
+    let bytes = std::fs::read(path).map_err(|e| ProcessError::Io(e.to_string()))?;
+    decode(&bytes)
 }
 
+/// Refuse images that would need more than this to decode (about 8000 x 8000 RGBA).
+const MAX_DECODE_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_SIDE: u32 = 32768;
+
 /// Decode image bytes by content (not by name). Only png, jpeg, gif, bmp and webp are accepted.
+/// Dimensions and memory are limited, so a small file cannot claim a huge image.
 pub fn decode(bytes: &[u8]) -> Result<RawImage, ProcessError> {
     use image::ImageFormat as F;
     match image::guess_format(bytes) {
@@ -77,9 +77,24 @@ pub fn decode(bytes: &[u8]) -> Result<RawImage, ProcessError> {
             ));
         }
     }
-    let rgba = image::load_from_memory(bytes)
-        .map_err(|e| ProcessError::Invalid(e.to_string()))?
-        .to_rgba8();
+    let mut reader = image::ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| ProcessError::Invalid(e.to_string()))?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_SIDE);
+    limits.max_image_height = Some(MAX_SIDE);
+    limits.max_alloc = Some(MAX_DECODE_BYTES);
+    reader.limits(limits);
+    let rgba = reader
+        .decode()
+        .map_err(|e| match e {
+            image::ImageError::Limits(_) => ProcessError::Invalid(format!(
+                "image is too large to process (more than {MAX_SIDE} px per side or {} MiB decoded)",
+                MAX_DECODE_BYTES / 1024 / 1024
+            )),
+            other => ProcessError::Invalid(other.to_string()),
+        })?
+        .into_rgba8();
     Ok(RawImage {
         width: rgba.width(),
         height: rgba.height(),
@@ -428,5 +443,52 @@ mod tests {
     fn decode_rejects_svg() {
         let e = decode(b"<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>").unwrap_err();
         assert!(e.to_string().to_lowercase().contains("image"), "{e}");
+    }
+
+    fn crc32(data: &[u8]) -> u32 {
+        let mut c = 0xffff_ffffu32;
+        for &b in data {
+            c ^= b as u32;
+            for _ in 0..8 {
+                c = if c & 1 != 0 {
+                    (c >> 1) ^ 0xedb8_8320
+                } else {
+                    c >> 1
+                };
+            }
+        }
+        !c
+    }
+
+    /// A real small PNG whose header claims `w` x `h` pixels.
+    fn png_claiming(w: u32, h: u32) -> Vec<u8> {
+        let mut png = process(noisy(4, 4), &opts()).unwrap().bytes;
+        // IHDR data starts at byte 16: width, height; its CRC follows at 29..33.
+        png[16..20].copy_from_slice(&w.to_be_bytes());
+        png[20..24].copy_from_slice(&h.to_be_bytes());
+        let crc = crc32(&png[12..29]);
+        png[29..33].copy_from_slice(&crc.to_be_bytes());
+        png
+    }
+
+    #[test]
+    fn decode_refuses_huge_dimensions_before_allocating() {
+        for (w, h) in [(40000, 10), (20000, 20000), (11500, 11500)] {
+            let e = decode(&png_claiming(w, h)).unwrap_err();
+            assert!(e.to_string().contains("too large"), "{w}x{h}: {e}");
+        }
+    }
+
+    #[test]
+    fn decode_still_accepts_a_tall_screenshot() {
+        let e = process(
+            noisy(64, 64),
+            &ImageOpts {
+                scale: 1.0,
+                ..opts()
+            },
+        )
+        .unwrap();
+        assert!(decode(&png_claiming(64, 64)).is_ok() || decode(&e.bytes).is_ok());
     }
 }

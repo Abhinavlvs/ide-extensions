@@ -114,6 +114,15 @@ animated GIFs keep only the first frame.
 - The body must decode as png, jpeg, gif, bmp or webp. SVG and HTML pages are
   rejected.
 - Downloads are re-encoded with your `format`, `maxWidth` and `scale` settings.
+- Images over 32768 px per side, or needing more than about 256 MiB to decode,
+  are refused (this also applies to imported files). A small file cannot claim a
+  huge image to use up memory.
+- Only bare URLs and image references are touched. Links such as
+  `[text](https://.../x.png)`, `<a href=...>`, `[ref]: url` definitions and
+  anything inside fenced code blocks are left alone.
+- If you edit the note while a download is running, nothing is inserted and a
+  message asks you to run the action again. Files already downloaded stay in the
+  save folder.
 
 ## Manual checks
 

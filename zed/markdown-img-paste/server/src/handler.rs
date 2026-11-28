@@ -1,6 +1,6 @@
 //! LSP plumbing: capabilities, document tracking, code actions and command execution.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
@@ -30,6 +30,10 @@ struct State {
     cfg: Config,
     roots: Vec<PathBuf>,
     docs: HashMap<String, String>,
+    /// Last version the editor sent for each open document.
+    versions: HashMap<String, i32>,
+    /// Messages read while an action was running; handled by the main loop afterwards.
+    backlog: VecDeque<Message>,
     next_id: i32,
 }
 
@@ -94,9 +98,18 @@ pub fn serve(conn: &Connection) -> Result<(), Box<dyn Error + Sync + Send>> {
         cfg,
         roots,
         docs: HashMap::new(),
+        versions: HashMap::new(),
+        backlog: VecDeque::new(),
         next_id: 1,
     };
-    for msg in &conn.receiver {
+    loop {
+        let msg = match st.backlog.pop_front() {
+            Some(m) => m,
+            None => match conn.receiver.recv() {
+                Ok(m) => m,
+                Err(_) => break,
+            },
+        };
         match msg {
             Message::Request(req) => {
                 if conn.handle_shutdown(&req)? {
@@ -139,23 +152,24 @@ fn on_notification(st: &mut State, n: Notification) {
     match n.method.as_str() {
         "textDocument/didOpen" => {
             if let Ok(p) = serde_json::from_value::<DidOpenTextDocumentParams>(n.params) {
-                st.docs.insert(
-                    p.text_document.uri.as_str().to_string(),
-                    p.text_document.text,
-                );
+                let uri = p.text_document.uri.as_str().to_string();
+                st.versions.insert(uri.clone(), p.text_document.version);
+                st.docs.insert(uri, p.text_document.text);
             }
         }
         "textDocument/didChange" => {
             if let Ok(p) = serde_json::from_value::<DidChangeTextDocumentParams>(n.params) {
                 if let Some(c) = p.content_changes.into_iter().next_back() {
-                    st.docs
-                        .insert(p.text_document.uri.as_str().to_string(), c.text);
+                    let uri = p.text_document.uri.as_str().to_string();
+                    st.versions.insert(uri.clone(), p.text_document.version);
+                    st.docs.insert(uri, c.text);
                 }
             }
         }
         "textDocument/didClose" => {
             if let Ok(p) = serde_json::from_value::<DidCloseTextDocumentParams>(n.params) {
                 st.docs.remove(p.text_document.uri.as_str());
+                st.versions.remove(p.text_document.uri.as_str());
             }
         }
         _ => {}
@@ -220,7 +234,27 @@ fn code_actions(st: &State, params: Value) -> Result<Value, String> {
     serde_json::to_value(out).map_err(|e| e.to_string())
 }
 
+/// Read what the editor sent while an action was running. Notifications (edits) are applied
+/// now; everything else waits in the backlog for the main loop.
+fn absorb_pending(conn: &Connection, st: &mut State) {
+    for m in conn.receiver.try_iter() {
+        match m {
+            Message::Notification(n) => on_notification(st, n),
+            other => st.backlog.push_back(other),
+        }
+    }
+}
+
 fn execute(conn: &Connection, st: &mut State, params: Value) {
+    let started_version = serde_json::from_value::<ExecuteCommandParams>(params.clone())
+        .ok()
+        .and_then(|p| {
+            p.arguments
+                .first()
+                .and_then(Value::as_str)
+                .map(String::from)
+        })
+        .and_then(|uri| st.versions.get(&uri).copied());
     let result = (|| -> Result<(String, paste::Outcome), String> {
         let p: ExecuteCommandParams = serde_json::from_value(params).map_err(|e| e.to_string())?;
         let source = match p.command.as_str() {
@@ -258,6 +292,13 @@ fn execute(conn: &Connection, st: &mut State, params: Value) {
     })();
     match result {
         Ok((uri, out)) => {
+            absorb_pending(conn, st);
+            if st.versions.get(&uri).copied() != started_version {
+                return show(
+                    conn,
+                    "Paste image: the note changed while the image was being processed, so nothing was inserted. Run the action again.".into(),
+                );
+            }
             let Ok(key) = Uri::from_str(&uri) else {
                 return show(conn, format!("markdown-img-paste: bad document uri {uri}"));
             };

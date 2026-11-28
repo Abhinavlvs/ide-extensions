@@ -62,7 +62,7 @@ fn markdown_spans(line: &str) -> Vec<(usize, usize)> {
     out
 }
 
-/// Byte spans of URLs in `<img ... src="url">`.
+/// Byte spans of URLs in `<img ... src="url">` (not `data-src` or other attributes ending in `src`).
 fn html_spans(line: &str) -> Vec<(usize, usize)> {
     let lower = line.to_ascii_lowercase();
     let mut out = Vec::new();
@@ -70,8 +70,18 @@ fn html_spans(line: &str) -> Vec<(usize, usize)> {
     while let Some(i) = lower[from..].find("<img") {
         let tag = from + i;
         let tag_end = lower[tag..].find('>').map_or(line.len(), |k| tag + k);
-        if let Some(k) = lower[tag..tag_end].find("src=") {
-            let q = tag + k + 4;
+        let mut at = tag;
+        while let Some(k) = lower[at..tag_end].find("src=") {
+            let attr = at + k;
+            at = attr + 4;
+            if !line[..attr]
+                .chars()
+                .next_back()
+                .is_some_and(char::is_whitespace)
+            {
+                continue;
+            }
+            let q = attr + 4;
             if let Some(quote) = line[q..].chars().next().filter(|c| *c == '"' || *c == '\'') {
                 let start = q + 1;
                 if let Some(len) = line[start..].find(quote) {
@@ -80,6 +90,7 @@ fn html_spans(line: &str) -> Vec<(usize, usize)> {
                     }
                 }
             }
+            break;
         }
         from = tag + 4;
     }
@@ -100,10 +111,13 @@ fn bare_spans(line: &str, taken: &[(usize, usize)]) -> Vec<(usize, usize)> {
     while let Some(i) = line[from..].find("http") {
         let start = from + i;
         from = start + 4;
+        // A bare URL stands alone: preceded by whitespace or the start of the line, and not the
+        // target of a `[label]: url` reference definition.
         let boundary = line[..start]
             .chars()
             .next_back()
-            .is_none_or(|c| !c.is_alphanumeric());
+            .is_none_or(char::is_whitespace)
+            && !line[..start].trim_end().ends_with("]:");
         if !boundary
             || !is_http(&line[start..])
             || taken.iter().any(|&(s, e)| start >= s && start < e)
@@ -131,8 +145,26 @@ fn bare_spans(line: &str, taken: &[(usize, usize)]) -> Vec<(usize, usize)> {
 
 pub fn find_image_refs(doc: &str) -> Vec<ImageRef> {
     let mut out = Vec::new();
+    let mut fence: Option<char> = None;
     for (ln, raw) in doc.split('\n').enumerate() {
         let line = raw.trim_end_matches('\r');
+        let marker = line
+            .trim_start()
+            .chars()
+            .next()
+            .filter(|c| matches!(c, '`' | '~'));
+        if let Some(m) = marker.filter(|m| line.trim_start().starts_with(&m.to_string().repeat(3)))
+        {
+            fence = match fence {
+                None => Some(m),
+                Some(open) if open == m => None,
+                other => other,
+            };
+            continue;
+        }
+        if fence.is_some() {
+            continue;
+        }
         let md = markdown_spans(line);
         let html = html_spans(line);
         let taken: Vec<(usize, usize)> = md.iter().chain(html.iter()).copied().collect();
@@ -145,7 +177,12 @@ pub fn find_image_refs(doc: &str) -> Vec<ImageRef> {
         spans.extend(bare.into_iter().map(|(s, e)| (s, e, RefKind::Bare)));
         spans.sort_by_key(|s| s.0);
         let ln = ln as u32;
+        let mut last_end = 0;
         for (s, e, kind) in spans {
+            if s < last_end {
+                continue; // overlapping edits are not allowed in one WorkspaceEdit
+            }
+            last_end = e;
             out.push(ImageRef {
                 url: line[s..e].to_string(),
                 range: Range::new(
@@ -391,6 +428,57 @@ mod ref_tests {
             Some("https://a.test/p.png".into())
         );
         assert!(ref_at(doc, cur(0, 28)).is_none());
+    }
+
+    #[test]
+    fn linked_thumbnail_only_reports_the_inner_image() {
+        assert_eq!(
+            urls("[![thumb](https://a.test/t.png)](https://a.test/full.png)"),
+            vec!["https://a.test/t.png"]
+        );
+    }
+
+    #[test]
+    fn plain_links_to_images_are_not_refs() {
+        assert!(urls("[full size](https://a.test/big.png)").is_empty());
+        assert!(urls("<a href=\"https://a.test/x.png\">x</a>").is_empty());
+        assert!(urls("<https://a.test/x.png>").is_empty());
+    }
+
+    #[test]
+    fn reference_definitions_are_not_refs() {
+        assert!(urls("[logo]: https://a.test/logo.png").is_empty());
+        assert!(urls("  [Logo 2]:   https://a.test/logo.png \"t\"").is_empty());
+    }
+
+    #[test]
+    fn data_src_is_not_src() {
+        assert!(urls("<img data-src=\"https://a.test/x.png\" src=\"local.png\">").is_empty());
+        assert_eq!(
+            urls("<img src=\"https://a.test/x.png\" data-src=\"https://a.test/y.png\">"),
+            vec!["https://a.test/x.png"]
+        );
+    }
+
+    #[test]
+    fn code_fences_are_skipped() {
+        let doc = "```\n![](https://a.test/in.png)\n```\n![](https://a.test/out.png)\n~~~md\n![](https://a.test/in2.png)\n~~~";
+        assert_eq!(urls(doc), vec!["https://a.test/out.png"]);
+    }
+
+    #[test]
+    fn refs_never_overlap() {
+        for doc in [
+            "![x](https://a.test/<imgsrc=\"https://b.test/x.png\">)",
+            "<img src=\"https://a.test/<img src='https://b.test/x.png'>\">",
+            "![](https://a.test/x.png) https://a.test/x.png ![](https://a.test/y.png)",
+        ] {
+            let mut refs = find_image_refs(doc);
+            refs.sort_by_key(|r| (r.range.start.line, r.range.start.character));
+            for w in refs.windows(2) {
+                assert!(w[0].range.end <= w[1].range.start, "{doc}: {:?}", refs);
+            }
+        }
     }
 }
 

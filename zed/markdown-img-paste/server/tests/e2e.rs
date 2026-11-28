@@ -109,9 +109,17 @@ impl Session {
     }
 
     fn request(&mut self, method: &str, params: Value) -> Value {
+        self.request_then(method, params, vec![])
+    }
+
+    /// Sends the request, then the extra messages straight away, then waits for the response.
+    fn request_then(&mut self, method: &str, params: Value, then: Vec<Value>) -> Value {
         let id = self.next_id;
         self.next_id += 1;
         self.send(json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}));
+        for m in then {
+            self.send(m);
+        }
         loop {
             let m = self.recv();
             if m.get("method").is_some() {
@@ -671,4 +679,74 @@ fn copied_files_get_consecutive_numbers_in_order() {
         s.edit().0,
         "![](md-assets/note/img-0001.png)\n![](md-assets/note/img-0002.png)"
     );
+}
+
+fn delayed_png_server(delay: std::time::Duration) -> String {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+    std::thread::spawn(move || {
+        for conn in l.incoming() {
+            let Ok(mut c) = conn else { continue };
+            let mut buf = [0u8; 4096];
+            let _ = c.read(&mut buf);
+            std::thread::sleep(delay);
+            let body = png_bytes([1, 2, 3]);
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = c.write_all(head.as_bytes());
+            let _ = c.write_all(&body);
+        }
+    });
+    base
+}
+
+#[test]
+fn edit_is_dropped_when_the_note_changed_during_a_download() {
+    let base = delayed_png_server(std::time::Duration::from_millis(600));
+    let doc = format!("{base}/a.png");
+    let mut s = Session::start(&[], remote_opts(json!({})), &doc);
+    let uri = s.uri.clone();
+    let edit_during_download = json!({"jsonrpc":"2.0","method":"textDocument/didChange","params":{
+        "textDocument": {"uri": uri, "version": 2},
+        "contentChanges": [{"text": format!("typed {doc}")}]}});
+    s.request_then(
+        "workspace/executeCommand",
+        json!({"command": "markdown-img-paste.downloadUrl", "arguments": [uri, rng(0, 3, 3)]}),
+        vec![edit_during_download],
+    );
+    assert!(s.edits.is_empty(), "stale edit must not be sent");
+    assert!(
+        s.messages().iter().any(|m| m.contains("changed")),
+        "{:?}",
+        s.messages()
+    );
+}
+
+#[test]
+fn edit_is_sent_when_the_note_did_not_change() {
+    let base = delayed_png_server(std::time::Duration::from_millis(100));
+    let doc = format!("{base}/a.png");
+    let mut s = Session::start(&[], remote_opts(json!({})), &doc);
+    s.exec("markdown-img-paste.downloadUrl", rng(0, 3, 3));
+    assert_eq!(s.edits.len(), 1);
+}
+
+#[test]
+fn localize_all_leaves_links_and_code_alone() {
+    let (base, _) = http_server(vec![
+        ("/t.png", 200, png_bytes([1, 0, 0])),
+        ("/full.png", 200, png_bytes([2, 0, 0])),
+        ("/logo.png", 200, png_bytes([3, 0, 0])),
+        ("/code.png", 200, png_bytes([4, 0, 0])),
+    ]);
+    let doc = format!(
+        "[![t]({base}/t.png)]({base}/full.png)\n[logo]: {base}/logo.png\n```\n![]({base}/code.png)\n```\n"
+    );
+    let mut s = Session::start(&[], remote_opts(json!({})), &doc);
+    s.exec("markdown-img-paste.localizeAll", rng(0, 0, 0));
+    let edits = s.all_edits();
+    assert_eq!(edits.len(), 1, "{edits:?}");
+    assert_eq!(edits[0]["newText"], "md-assets/note/dl.png");
 }
