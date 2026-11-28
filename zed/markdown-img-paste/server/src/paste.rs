@@ -33,6 +33,8 @@ pub struct Job<'a> {
     pub note: &'a Path,
     pub project_root: Option<&'a Path>,
     pub range: Range,
+    /// Text for `{text}` in names and alt text (selection or heading), when the action has one.
+    pub text: Option<&'a str>,
 }
 
 pub struct Outcome {
@@ -50,6 +52,7 @@ struct Saver<'a> {
     dir: PathBuf,
     now: OffsetDateTime,
     used: HashSet<PathBuf>,
+    text: String,
 }
 
 impl<'a> Saver<'a> {
@@ -67,6 +70,7 @@ impl<'a> Saver<'a> {
             note_stem,
             now: OffsetDateTime::now_local().unwrap_or_else(|_| OffsetDateTime::now_utc()),
             used: HashSet::new(),
+            text: job.text.unwrap_or_default().to_string(),
         }
     }
 
@@ -79,6 +83,7 @@ impl<'a> Saver<'a> {
             counter,
             content_hash: hex(&Sha256::digest(&enc.bytes)),
             seq: 1,
+            text: self.text.clone(),
         };
         if let Some((prefix, suffix)) = seq_affixes(&self.cfg.name, &ctx, self.cfg.slugify) {
             ctx.seq = next_seq(dir, &prefix, &suffix);
@@ -119,8 +124,13 @@ impl<'a> Saver<'a> {
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let alt = render_alt(&self.cfg.alt_text, &self.note_stem, &file_stem);
-        render_link(&self.target(path), &alt, self.cfg.display_width)
+        let alt = render_alt(&self.cfg.alt_text, &self.note_stem, &file_stem, &self.text);
+        render_link(
+            &self.target(path),
+            &alt,
+            self.cfg.display_width,
+            self.cfg.align,
+        )
     }
 }
 

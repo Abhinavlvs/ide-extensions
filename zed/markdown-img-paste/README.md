@@ -30,7 +30,17 @@ Two code actions appear in Markdown buffers:
 - **Paste a copied URL**: if the clipboard holds no image or files but only
   `http(s)` URLs (one per line), **Paste image from clipboard** downloads them.
 
-Nothing is downloaded unless you run one of these actions. Opening a note never
+- **Paste image: 25% width / 50% width / centered / float left / float right**:
+  presets that write an HTML `<img>` instead of `![]()`. See
+  [Presets and alignment](#presets-and-alignment).
+- **Paste image named from selection**: select some text first. It becomes the
+  file name (`Feed Publishing` gives `feed-publishing.png`) and the alt text,
+  and the link replaces the selection. Zed gives language servers no text box,
+  so selecting the text is the way to name an image.
+- **Paste image named from heading**: names the image after the nearest `#`
+  heading above the cursor.
+
+Nothing is downloaded unless you run one of the download actions. Opening a note never
 makes a network request.
 
 True drag and drop is not available to extensions. Copy the file and use the
@@ -97,10 +107,42 @@ An invalid value shows an error message and the defaults are used.
 | `losslessCompress` | `false` | Optimise PNG output (slower). |
 | `altText` | empty | Template with `{note}` and `{file}`. |
 | `remote` | see below | Object with `maxBytes` (default 20971520), `timeoutSeconds` (default 15) and `allowPrivateHosts` (default `false`). |
-| `displayWidth` | none | When set, writes `<img src=... alt=... width=N>` instead of `![]()`. |
+| `displayWidth` | none | `400`, `"400px"` or `"50%"`. When set, writes an HTML `<img ... width=...>` instead of `![]()`. |
 
 Importing a GIF or other supported file re-encodes it to the configured format;
 animated GIFs keep only the first frame.
+
+### Presets and alignment
+
+Markdown has no alignment, so a preset with an alignment or a display width
+writes HTML: `<img src=... alt=... width="50%" align="left">`, or
+`<p align="center"><img ...></p>` for `center`. GitHub renders these. Whether
+Zed's own preview does is not confirmed.
+
+`displayWidth` only changes how large the image is shown (`400`, `"400px"` or
+`"50%"`). To make the saved file smaller, use `maxWidth`, `maxHeight` or `scale`.
+
+`align` is one of `left`, `right` (text wraps around the image), `center`, or
+`top`, `middle`, `bottom` (how the image lines up with the text next to it).
+
+Every preset becomes a menu entry named `Paste image: <title>`. Add your own;
+a preset can use any setting from the table above except `presets`, `remote`,
+`builtinPresets` and `namedTemplate`:
+
+```json
+"initialization_options": {
+  "presets": [
+    { "title": "Left, 40%", "align": "left", "displayWidth": "40%" },
+    { "title": "Small WebP", "maxWidth": 600, "format": "webp", "quality": 75 }
+  ],
+  "builtinPresets": true,
+  "namedTemplate": "{text}"
+}
+```
+
+`namedTemplate` is the file name template used by the two "named" actions.
+It adds the token `{text}` (the selection or heading). Use `{text}-{seq}` to
+number them. If a name already exists, `-1`, `-2` is added.
 
 ### Remote downloads: limits
 

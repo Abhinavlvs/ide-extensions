@@ -17,7 +17,8 @@ use percent_encoding::percent_decode_str;
 use serde_json::{Value, json};
 
 use crate::clipboard;
-use crate::config::Config;
+use crate::config::{Config, LinkPlacement};
+use crate::named;
 use crate::paste::{self, Job, Source};
 use crate::remote;
 
@@ -25,6 +26,9 @@ const PASTE: &str = "markdown-img-paste.paste";
 const IMPORT: &str = "markdown-img-paste.importPath";
 const DOWNLOAD: &str = "markdown-img-paste.downloadUrl";
 const LOCALIZE: &str = "markdown-img-paste.localizeAll";
+const PRESET: &str = "markdown-img-paste.pastePreset";
+const NAMED: &str = "markdown-img-paste.pasteNamed";
+const HEADING: &str = "markdown-img-paste.pasteHeading";
 
 struct State {
     cfg: Config,
@@ -54,6 +58,9 @@ fn capabilities() -> Value {
                 IMPORT.into(),
                 DOWNLOAD.into(),
                 LOCALIZE.into(),
+                PRESET.into(),
+                NAMED.into(),
+                HEADING.into(),
             ],
             ..Default::default()
         }),
@@ -202,12 +209,24 @@ fn on_request(conn: &Connection, st: &mut State, req: Request) {
 }
 
 fn action(title: &str, command: &str, uri: &str, range: Range) -> CodeActionOrCommand {
+    action_with(title, command, uri, range, vec![])
+}
+
+fn action_with(
+    title: &str,
+    command: &str,
+    uri: &str,
+    range: Range,
+    extra: Vec<Value>,
+) -> CodeActionOrCommand {
+    let mut arguments = vec![json!(uri), json!(range)];
+    arguments.extend(extra);
     CodeActionOrCommand::CodeAction(CodeAction {
         title: title.into(),
         command: Some(Command {
             title: title.into(),
             command: command.into(),
-            arguments: Some(vec![json!(uri), json!(range)]),
+            arguments: Some(arguments),
         }),
         ..Default::default()
     })
@@ -217,6 +236,28 @@ fn code_actions(st: &State, params: Value) -> Result<Value, String> {
     let p: CodeActionParams = serde_json::from_value(params).map_err(|e| e.to_string())?;
     let uri = p.text_document.uri.as_str();
     let mut out = vec![action("Paste image from clipboard", PASTE, uri, p.range)];
+    for (i, preset) in st.cfg.presets.iter().enumerate() {
+        let title = format!("Paste image: {}", preset.title);
+        out.push(action_with(&title, PRESET, uri, p.range, vec![json!(i)]));
+    }
+    if let Some(doc) = st.docs.get(uri) {
+        if named::selected_text(doc, p.range).is_some() {
+            out.push(action(
+                "Paste image named from selection",
+                NAMED,
+                uri,
+                p.range,
+            ));
+        }
+        if named::heading_above(doc, p.range.start.line).is_some() {
+            out.push(action(
+                "Paste image named from heading",
+                HEADING,
+                uri,
+                p.range,
+            ));
+        }
+    }
     if let (Some(note), Some(doc)) = (uri_to_path(uri), st.docs.get(uri)) {
         let base = note.parent().unwrap_or_else(|| Path::new("."));
         if clipboard::path_range_at(doc, p.range, base).is_some() {
@@ -262,6 +303,7 @@ fn execute(conn: &Connection, st: &mut State, params: Value) {
             IMPORT => Source::Path,
             DOWNLOAD => Source::Url,
             LOCALIZE => Source::AllRemote,
+            PRESET | NAMED | HEADING => Source::Clipboard,
             other => return Err(format!("unknown command {other}")),
         };
         let uri = p
@@ -281,12 +323,57 @@ fn execute(conn: &Connection, st: &mut State, params: Value) {
             .iter()
             .filter(|r| note.starts_with(r))
             .max_by_key(|r| r.as_os_str().len());
+        // Presets and the naming actions run the normal paste with adjusted settings.
+        let mut text: Option<String> = None;
+        let adjusted: Option<Config> = match p.command.as_str() {
+            PRESET => {
+                let idx = p
+                    .arguments
+                    .get(2)
+                    .and_then(Value::as_u64)
+                    .map(|i| i as usize);
+                let preset = idx
+                    .and_then(|i| st.cfg.presets.get(i))
+                    .ok_or("that preset no longer exists; reopen the code actions menu")?;
+                Some(st.cfg.with_preset(preset))
+            }
+            NAMED => {
+                text = Some(
+                    named::selected_text(doc, range)
+                        .ok_or("select the text to use as the image name first")?,
+                );
+                let mut c = st.cfg.clone();
+                c.name = c.named_template.clone();
+                c.link_placement = LinkPlacement::ReplaceSelection;
+                Some(c)
+            }
+            HEADING => {
+                text = Some(
+                    named::heading_above(doc, range.start.line)
+                        .ok_or("no heading found above the cursor")?,
+                );
+                let mut c = st.cfg.clone();
+                c.name = c.named_template.clone();
+                Some(c)
+            }
+            _ => None,
+        };
+        let cfg = match adjusted {
+            Some(mut c) => {
+                if text.is_some() && c.alt_text.is_empty() {
+                    c.alt_text = "{text}".into();
+                }
+                c
+            }
+            None => st.cfg.clone(),
+        };
         let job = Job {
-            cfg: &st.cfg,
+            cfg: &cfg,
             doc,
             note: &note,
             project_root: root.map(|r| r.as_path()),
             range,
+            text: text.as_deref(),
         };
         paste::run(&job, source).map(|out| (uri, out))
     })();

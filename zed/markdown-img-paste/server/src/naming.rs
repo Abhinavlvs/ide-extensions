@@ -15,6 +15,8 @@ pub struct NameCtx {
     pub content_hash: String,
     /// Number substituted for `{seq}`; see `next_seq`.
     pub seq: u32,
+    /// Text for `{text}` (a selection or heading); empty for plain pastes.
+    pub text: String,
 }
 
 const SEQ_MARKER: &str = "zzseqzz";
@@ -37,7 +39,8 @@ fn render_with(template: &str, ctx: &NameCtx, slug: bool, seq_text: &str) -> Str
         .replace("{note}", &ctx.note_stem)
         .replace("{n}", &ctx.counter.to_string())
         .replace("{hash}", &hash)
-        .replace("{seq}", seq_text);
+        .replace("{seq}", seq_text)
+        .replace("{text}", &ctx.text);
     sanitize_stem(&if slug { slugify(&out) } else { out })
 }
 
@@ -151,6 +154,7 @@ mod tests {
             counter: 7,
             content_hash: "abcdef0123456789".into(),
             seq: 22,
+            text: "Feed Publishing!".into(),
         }
     }
 
@@ -315,5 +319,19 @@ mod tests {
             std::fs::write(d.path().join(f), b"x").unwrap();
         }
         assert_eq!(next_seq(d.path(), "a-", "-z"), 8);
+    }
+
+    #[test]
+    fn text_token() {
+        assert_eq!(render_name("{text}-x", &ctx(), true), "feed-publishing-x");
+        assert_eq!(render_name("{text}", &ctx(), false), "Feed Publishing!");
+    }
+
+    #[test]
+    fn text_token_cannot_escape_the_folder() {
+        let mut c = ctx();
+        c.text = "../../etc/passwd".into();
+        let r = render_name("{text}", &c, false);
+        assert!(!r.contains('/') && !r.starts_with('.'), "{r}");
     }
 }

@@ -2,6 +2,7 @@ mod clipboard;
 mod config;
 mod handler;
 mod insert;
+mod named;
 mod naming;
 mod paste;
 mod process;

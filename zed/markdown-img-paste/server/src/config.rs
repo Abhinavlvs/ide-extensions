@@ -2,7 +2,7 @@
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -34,6 +34,44 @@ pub enum Format {
     Png,
     Jpeg,
     Webp,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Align {
+    Left,
+    Right,
+    Center,
+    Top,
+    Middle,
+    Bottom,
+}
+
+impl Align {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Align::Left => "left",
+            Align::Right => "right",
+            Align::Center => "center",
+            Align::Top => "top",
+            Align::Middle => "middle",
+            Align::Bottom => "bottom",
+        }
+    }
+}
+
+/// How large the image is shown in the note (the file itself is not changed).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DisplayWidth {
+    Px(u32),
+    Percent(u32),
+}
+
+/// A named set of setting overrides that becomes its own code action.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Preset {
+    pub title: String,
+    pub overrides: Map<String, Value>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -101,12 +139,25 @@ pub struct Config {
     pub quality: u8,
     pub lossless_compress: bool,
     pub alt_text: String,
-    pub display_width: Option<u32>,
+    pub display_width: Option<DisplayWidth>,
+    pub align: Option<Align>,
+    /// Name template for the "named from selection/heading" actions.
+    pub named_template: String,
+    pub presets: Vec<Preset>,
     pub remote: RemoteCfg,
 }
 
 impl Default for Config {
     fn default() -> Self {
+        let mut c = Config::base();
+        c.presets = builtin_presets();
+        c
+    }
+}
+
+impl Config {
+    /// Defaults without presets (also the starting point for validating a preset).
+    fn base() -> Self {
         Config {
             name: "img-{seq}".into(),
             slugify: true,
@@ -123,6 +174,9 @@ impl Default for Config {
             lossless_compress: false,
             alt_text: String::new(),
             display_width: None,
+            align: None,
+            named_template: "{text}".into(),
+            presets: Vec::new(),
             remote: RemoteCfg::default(),
         }
     }
@@ -142,6 +196,129 @@ fn bad(key: &str, reason: &str) -> ConfigError {
     }
 }
 
+fn parse_display_width(val: &Value) -> Result<Option<DisplayWidth>, ConfigError> {
+    let key = "displayWidth";
+    let err = || {
+        bad(
+            key,
+            "must be a positive number of pixels, \"400px\" or \"50%\"",
+        )
+    };
+    match val {
+        Value::Null => Ok(None),
+        Value::Number(n) => match n.as_u64() {
+            Some(v) if v > 0 && v <= u32::MAX as u64 => Ok(Some(DisplayWidth::Px(v as u32))),
+            _ => Err(err()),
+        },
+        Value::String(s) => {
+            let t = s.trim();
+            if let Some(p) = t.strip_suffix('%') {
+                let n: u32 = p.trim().parse().map_err(|_| err())?;
+                if !(1..=100).contains(&n) {
+                    return Err(bad(key, "percent must be between 1 and 100"));
+                }
+                Ok(Some(DisplayWidth::Percent(n)))
+            } else {
+                let n: u32 = t
+                    .strip_suffix("px")
+                    .unwrap_or(t)
+                    .trim()
+                    .parse()
+                    .map_err(|_| err())?;
+                if n == 0 {
+                    return Err(err());
+                }
+                Ok(Some(DisplayWidth::Px(n)))
+            }
+        }
+        _ => Err(err()),
+    }
+}
+
+/// Settings that can appear both at the top level and inside a preset.
+fn apply_key(c: &mut Config, key: &str, val: &Value) -> Result<(), ConfigError> {
+    match key {
+        "name" => c.name = parse(key, val)?,
+        "slugify" => c.slugify = parse(key, val)?,
+        "onCollision" => c.on_collision = parse(key, val)?,
+        "saveTo" => c.save_to = parse(key, val)?,
+        "linkPlacement" => c.link_placement = parse(key, val)?,
+        "linkPath" => c.link_path = parse(key, val)?,
+        "urlEncode" => c.url_encode = parse(key, val)?,
+        "maxWidth" => c.max_width = parse(key, val)?,
+        "maxHeight" => c.max_height = parse(key, val)?,
+        "scale" => c.scale = parse(key, val)?,
+        "format" => c.format = parse(key, val)?,
+        "quality" => c.quality = parse(key, val)?,
+        "losslessCompress" => c.lossless_compress = parse(key, val)?,
+        "altText" => c.alt_text = parse(key, val)?,
+        "displayWidth" => c.display_width = parse_display_width(val)?,
+        "align" => c.align = parse(key, val)?,
+        other => return Err(bad(other, "unknown setting")),
+    }
+    Ok(())
+}
+
+fn validate(c: &Config) -> Result<(), ConfigError> {
+    if !(0.1..=1.0).contains(&c.scale) {
+        return Err(bad("scale", "must be between 0.1 and 1.0"));
+    }
+    if !(1..=100).contains(&c.quality) {
+        return Err(bad("quality", "must be between 1 and 100"));
+    }
+    for (key, val) in [("maxWidth", c.max_width), ("maxHeight", c.max_height)] {
+        if val == Some(0) {
+            return Err(bad(key, "must be greater than 0"));
+        }
+    }
+    Ok(())
+}
+
+fn parse_preset(i: usize, item: &Value) -> Result<Preset, ConfigError> {
+    let at = |k: &str| format!("presets[{i}].{k}");
+    let obj = item
+        .as_object()
+        .ok_or_else(|| bad(&format!("presets[{i}]"), "must be an object"))?;
+    let title = obj
+        .get("title")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| bad(&at("title"), "is required and must be text"))?;
+    let mut overrides = Map::new();
+    let mut probe = Config::base();
+    for (k, v) in obj {
+        if k == "title" {
+            continue;
+        }
+        apply_key(&mut probe, k, v).map_err(|e| bad(&at(&e.key), &e.reason))?;
+        overrides.insert(k.clone(), v.clone());
+    }
+    validate(&probe).map_err(|e| bad(&at(&e.key), &e.reason))?;
+    Ok(Preset {
+        title: title.to_string(),
+        overrides,
+    })
+}
+
+fn builtin_presets() -> Vec<Preset> {
+    let raw = serde_json::json!([
+        {"title": "25% width", "displayWidth": "25%"},
+        {"title": "50% width", "displayWidth": "50%"},
+        {"title": "centered", "align": "center"},
+        {"title": "float left", "align": "left", "displayWidth": "50%"},
+        {"title": "float right", "align": "right", "displayWidth": "50%"}
+    ]);
+    raw.as_array()
+        .map(|a| {
+            a.iter()
+                .enumerate()
+                .filter_map(|(i, p)| parse_preset(i, p).ok())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 impl Config {
     /// Build a config from the JSON settings object. `null` gives defaults.
     pub fn from_value(v: &Value) -> Result<Config, ConfigError> {
@@ -151,43 +328,39 @@ impl Config {
             Value::Object(m) => m,
             _ => return Err(bad("initialization_options", "must be an object")),
         };
+        let mut user_presets: Option<&Value> = None;
+        let mut builtin = true;
         for (key, val) in map {
             match key.as_str() {
-                "name" => c.name = parse(key, val)?,
-                "slugify" => c.slugify = parse(key, val)?,
-                "onCollision" => c.on_collision = parse(key, val)?,
-                "saveTo" => c.save_to = parse(key, val)?,
-                "linkPlacement" => c.link_placement = parse(key, val)?,
-                "linkPath" => c.link_path = parse(key, val)?,
-                "urlEncode" => c.url_encode = parse(key, val)?,
-                "maxWidth" => c.max_width = parse(key, val)?,
-                "maxHeight" => c.max_height = parse(key, val)?,
-                "scale" => c.scale = parse(key, val)?,
-                "format" => c.format = parse(key, val)?,
-                "quality" => c.quality = parse(key, val)?,
-                "losslessCompress" => c.lossless_compress = parse(key, val)?,
-                "altText" => c.alt_text = parse(key, val)?,
-                "displayWidth" => c.display_width = parse(key, val)?,
                 "remote" => c.remote = parse_remote(val)?,
-                other => return Err(bad(other, "unknown setting")),
+                "namedTemplate" => c.named_template = parse(key, val)?,
+                "builtinPresets" => builtin = parse(key, val)?,
+                "presets" => user_presets = Some(val),
+                _ => apply_key(&mut c, key, val)?,
             }
         }
-        if !(0.1..=1.0).contains(&c.scale) {
-            return Err(bad("scale", "must be between 0.1 and 1.0"));
+        validate(&c)?;
+        if !builtin {
+            c.presets.clear();
         }
-        if !(1..=100).contains(&c.quality) {
-            return Err(bad("quality", "must be between 1 and 100"));
-        }
-        for (key, val) in [
-            ("maxWidth", c.max_width),
-            ("maxHeight", c.max_height),
-            ("displayWidth", c.display_width),
-        ] {
-            if val == Some(0) {
-                return Err(bad(key, "must be greater than 0"));
+        if let Some(list) = user_presets {
+            let items = list
+                .as_array()
+                .ok_or_else(|| bad("presets", "must be a list"))?;
+            for (i, item) in items.iter().enumerate() {
+                c.presets.push(parse_preset(i, item)?);
             }
         }
         Ok(c)
+    }
+
+    /// This config with a preset's overrides applied. Presets are validated when loaded.
+    pub fn with_preset(&self, p: &Preset) -> Config {
+        let mut c = self.clone();
+        for (k, v) in &p.overrides {
+            let _ = apply_key(&mut c, k, v);
+        }
+        c
     }
 }
 
@@ -283,5 +456,106 @@ mod tests {
     #[test]
     fn default_name_is_sequential() {
         assert_eq!(Config::default().name, "img-{seq}");
+    }
+
+    #[test]
+    fn display_width_forms() {
+        let w = |v: serde_json::Value| {
+            Config::from_value(&json!({"displayWidth": v})).map(|c| c.display_width)
+        };
+        assert_eq!(w(json!(400)).unwrap(), Some(DisplayWidth::Px(400)));
+        assert_eq!(w(json!("400px")).unwrap(), Some(DisplayWidth::Px(400)));
+        assert_eq!(w(json!("400")).unwrap(), Some(DisplayWidth::Px(400)));
+        assert_eq!(w(json!("50%")).unwrap(), Some(DisplayWidth::Percent(50)));
+        assert_eq!(w(json!(null)).unwrap(), None);
+        for bad in [
+            json!("0%"),
+            json!("150%"),
+            json!(0),
+            json!("abc"),
+            json!(true),
+        ] {
+            let e = w(bad.clone()).unwrap_err();
+            assert!(e.to_string().contains("displayWidth"), "{bad}: {e}");
+        }
+    }
+
+    #[test]
+    fn align_values() {
+        for (v, a) in [
+            ("left", Align::Left),
+            ("right", Align::Right),
+            ("center", Align::Center),
+            ("top", Align::Top),
+            ("middle", Align::Middle),
+            ("bottom", Align::Bottom),
+        ] {
+            assert_eq!(
+                Config::from_value(&json!({"align": v})).unwrap().align,
+                Some(a)
+            );
+        }
+        assert!(Config::from_value(&json!({"align": "diagonal"})).is_err());
+    }
+
+    #[test]
+    fn builtin_presets_exist_by_default() {
+        let titles: Vec<String> = Config::default()
+            .presets
+            .iter()
+            .map(|p| p.title.clone())
+            .collect();
+        for t in [
+            "25% width",
+            "50% width",
+            "centered",
+            "float left",
+            "float right",
+        ] {
+            assert!(titles.contains(&t.to_string()), "{titles:?}");
+        }
+        let c = Config::from_value(&serde_json::Value::Null).unwrap();
+        assert_eq!(c.presets.len(), titles.len());
+    }
+
+    #[test]
+    fn builtin_presets_can_be_disabled() {
+        let c = Config::from_value(&json!({"builtinPresets": false})).unwrap();
+        assert!(c.presets.is_empty());
+    }
+
+    #[test]
+    fn user_presets_are_appended_and_apply() {
+        let c = Config::from_value(&json!({"maxWidth": 900, "presets": [{"title": "Mine", "align": "left", "maxWidth": 300, "displayWidth": "40%"}]})).unwrap();
+        let p = c.presets.last().unwrap();
+        assert_eq!(p.title, "Mine");
+        let applied = c.with_preset(p);
+        assert_eq!(applied.align, Some(Align::Left));
+        assert_eq!(applied.max_width, Some(300));
+        assert_eq!(applied.display_width, Some(DisplayWidth::Percent(40)));
+        assert_eq!(c.max_width, Some(900), "the base config is not changed");
+    }
+
+    #[test]
+    fn preset_errors_name_the_path() {
+        let e = Config::from_value(&json!({"presets": [{"title": "x", "scale": 5}]})).unwrap_err();
+        assert!(e.to_string().contains("presets[0].scale"), "{e}");
+        let e = Config::from_value(&json!({"presets": [{"align": "left"}]})).unwrap_err();
+        assert!(
+            e.to_string().contains("presets[0]") && e.to_string().contains("title"),
+            "{e}"
+        );
+        let e = Config::from_value(&json!({"presets": [{"title": "x", "nope": 1}]})).unwrap_err();
+        assert!(e.to_string().contains("presets[0].nope"), "{e}");
+        let e =
+            Config::from_value(&json!({"presets": [{"title": "x", "presets": []}]})).unwrap_err();
+        assert!(e.to_string().contains("presets[0].presets"), "{e}");
+    }
+
+    #[test]
+    fn named_template_default() {
+        assert_eq!(Config::default().named_template, "{text}");
+        let c = Config::from_value(&json!({"namedTemplate": "{text}-{seq}"})).unwrap();
+        assert_eq!(c.named_template, "{text}-{seq}");
     }
 }

@@ -151,18 +151,42 @@ impl Session {
         self.exec("markdown-img-paste.paste", range);
     }
 
-    fn titles(&mut self, range: Value) -> Vec<String> {
+    fn actions(&mut self, range: Value) -> Vec<Value> {
         let uri = self.uri.clone();
         let r = self.request(
             "textDocument/codeAction",
-            json!({
-            "textDocument": {"uri": uri}, "range": range, "context": {"diagnostics": []}}),
+            json!({"textDocument": {"uri": uri}, "range": range, "context": {"diagnostics": []}}),
         );
-        r.as_array()
-            .unwrap()
+        r.as_array().unwrap().clone()
+    }
+
+    fn titles(&mut self, range: Value) -> Vec<String> {
+        self.actions(range)
             .iter()
             .map(|a| a["title"].as_str().unwrap().to_string())
             .collect()
+    }
+
+    /// Runs the action with this title the way the editor would: with the command and arguments it was offered.
+    fn run_action(&mut self, title: &str, range: Value) {
+        let acts = self.actions(range);
+        let a = acts
+            .iter()
+            .find(|a| a["title"] == title)
+            .unwrap_or_else(|| {
+                panic!(
+                    "no action {title:?} in {:?}",
+                    acts.iter().map(|a| a["title"].clone()).collect::<Vec<_>>()
+                )
+            });
+        let (cmd, args) = (
+            a["command"]["command"].clone(),
+            a["command"]["arguments"].clone(),
+        );
+        self.request(
+            "workspace/executeCommand",
+            json!({"command": cmd, "arguments": args}),
+        );
     }
 
     fn messages(&self) -> Vec<String> {
@@ -749,4 +773,171 @@ fn localize_all_leaves_links_and_code_alone() {
     let edits = s.all_edits();
     assert_eq!(edits.len(), 1, "{edits:?}");
     assert_eq!(edits[0]["newText"], "md-assets/note/dl.png");
+}
+
+#[test]
+fn preset_actions_are_offered() {
+    let mut s = Session::start(&[], Value::Null, "");
+    let t = s.titles(rng(0, 0, 0));
+    for want in [
+        "Paste image: 25% width",
+        "Paste image: 50% width",
+        "Paste image: centered",
+        "Paste image: float left",
+        "Paste image: float right",
+    ] {
+        assert!(t.contains(&want.to_string()), "{t:?}");
+    }
+}
+
+#[test]
+fn centered_preset_wraps_the_image() {
+    let (_g, img) = fake_image();
+    let mut s = Session::start(&[("MIP_TEST_IMAGE", &img)], Value::Null, "");
+    s.run_action("Paste image: centered", rng(0, 0, 0));
+    assert_eq!(
+        s.edit().0,
+        "<p align=\"center\"><img src=\"md-assets/note/img-0001.png\" alt=\"\"></p>"
+    );
+}
+
+#[test]
+fn float_left_preset_sets_width_and_align() {
+    let (_g, img) = fake_image();
+    let mut s = Session::start(&[("MIP_TEST_IMAGE", &img)], Value::Null, "");
+    s.run_action("Paste image: float left", rng(0, 0, 0));
+    assert_eq!(
+        s.edit().0,
+        "<img src=\"md-assets/note/img-0001.png\" alt=\"\" width=\"50%\" align=\"left\">"
+    );
+}
+
+#[test]
+fn user_presets_can_resize_the_file_and_style_the_link() {
+    let (_g, img) = fake_image();
+    let opts = json!({"builtinPresets": false, "presets": [{"title": "Tiny", "maxWidth": 4, "displayWidth": "10%", "name": "tiny"}]});
+    let mut s = Session::start(&[("MIP_TEST_IMAGE", &img)], opts, "");
+    let t = s.titles(rng(0, 0, 0));
+    assert!(
+        t.contains(&"Paste image: Tiny".to_string())
+            && !t.contains(&"Paste image: centered".to_string()),
+        "{t:?}"
+    );
+    s.run_action("Paste image: Tiny", rng(0, 0, 0));
+    assert_eq!(
+        s.edit().0,
+        "<img src=\"md-assets/note/tiny.png\" alt=\"\" width=\"10%\">"
+    );
+    let saved = image::open(s.dir.path().join("md-assets/note/tiny.png")).unwrap();
+    assert_eq!(saved.width(), 4);
+}
+
+#[test]
+fn preset_index_out_of_range_is_reported() {
+    let (_g, img) = fake_image();
+    let mut s = Session::start(&[("MIP_TEST_IMAGE", &img)], Value::Null, "");
+    let uri = s.uri.clone();
+    s.request(
+        "workspace/executeCommand",
+        json!({"command": "markdown-img-paste.pastePreset", "arguments": [uri, rng(0, 0, 0), 99]}),
+    );
+    assert!(s.edits.is_empty());
+    assert!(
+        s.messages().iter().any(|m| m.contains("preset")),
+        "{:?}",
+        s.messages()
+    );
+}
+
+#[test]
+fn named_from_selection_names_and_replaces_the_selection() {
+    let (_g, img) = fake_image();
+    let mut s = Session::start(&[("MIP_TEST_IMAGE", &img)], Value::Null, "Feed Publishing");
+    let sel = rng(0, 0, 15);
+    assert!(
+        s.titles(sel.clone())
+            .contains(&"Paste image named from selection".to_string())
+    );
+    assert!(
+        !s.titles(rng(0, 3, 3))
+            .contains(&"Paste image named from selection".to_string())
+    );
+    s.run_action("Paste image named from selection", sel.clone());
+    let (text, range) = s.edit();
+    assert_eq!(
+        text,
+        "![Feed Publishing](md-assets/note/feed-publishing.png)"
+    );
+    assert_eq!(range, sel);
+    assert_eq!(s.files_in("md-assets/note"), vec!["feed-publishing.png"]);
+}
+
+#[test]
+fn naming_twice_with_the_same_text_never_overwrites() {
+    let (_g, img) = fake_image();
+    let mut s = Session::start(&[("MIP_TEST_IMAGE", &img)], Value::Null, "Feed");
+    for _ in 0..2 {
+        s.edits.clear();
+        s.run_action("Paste image named from selection", rng(0, 0, 4));
+    }
+    let mut files = s.files_in("md-assets/note");
+    files.sort();
+    assert_eq!(files, vec!["feed-1.png", "feed.png"]);
+}
+
+#[test]
+fn named_template_setting_is_used() {
+    let (_g, img) = fake_image();
+    let mut s = Session::start(
+        &[("MIP_TEST_IMAGE", &img)],
+        json!({"namedTemplate": "{text}-{seq}"}),
+        "Feed",
+    );
+    s.run_action("Paste image named from selection", rng(0, 0, 4));
+    assert_eq!(s.files_in("md-assets/note"), vec!["feed-0001.png"]);
+}
+
+#[test]
+fn named_from_heading_uses_the_heading_above() {
+    let (_g, img) = fake_image();
+    let doc = "# Intro\ntext\n## Feed Publishing\nbody\n";
+    let mut s = Session::start(&[("MIP_TEST_IMAGE", &img)], Value::Null, doc);
+    assert!(
+        s.titles(rng(3, 0, 0))
+            .contains(&"Paste image named from heading".to_string())
+    );
+    s.run_action("Paste image named from heading", rng(3, 0, 0));
+    let (text, range) = s.edit();
+    assert_eq!(
+        text,
+        "![Feed Publishing](md-assets/note/feed-publishing.png)"
+    );
+    assert_eq!(range, rng(3, 0, 0));
+}
+
+#[test]
+fn heading_action_not_offered_without_a_heading() {
+    let mut s = Session::start(&[], Value::Null, "just text");
+    assert!(
+        !s.titles(rng(0, 2, 2))
+            .contains(&"Paste image named from heading".to_string())
+    );
+}
+
+#[test]
+fn naming_commands_without_text_explain_what_to_do() {
+    let (_g, img) = fake_image();
+    let mut s = Session::start(&[("MIP_TEST_IMAGE", &img)], Value::Null, "plain");
+    s.exec("markdown-img-paste.pasteNamed", rng(0, 1, 1));
+    s.exec("markdown-img-paste.pasteHeading", rng(0, 1, 1));
+    assert!(s.edits.is_empty());
+    let m = s.messages();
+    assert!(
+        m.iter().any(|m| m.to_lowercase().contains("select")),
+        "{m:?}"
+    );
+    assert!(
+        m.iter().any(|m| m.to_lowercase().contains("heading")),
+        "{m:?}"
+    );
 }

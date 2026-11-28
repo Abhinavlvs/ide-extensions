@@ -5,7 +5,7 @@ use std::path::{Component, Path, PathBuf};
 use lsp_types::{Position, Range, TextEdit};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 
-use crate::config::{LinkPath, LinkPlacement};
+use crate::config::{Align, DisplayWidth, LinkPath, LinkPlacement};
 
 const SEGMENT: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'-')
@@ -78,20 +78,40 @@ pub fn link_target(
     format!("{prefix}{}", segs.join("/"))
 }
 
-pub fn render_link(target: &str, alt: &str, display_width: Option<u32>) -> String {
-    match display_width {
-        Some(w) => format!(
-            "<img src=\"{target}\" alt=\"{}\" width=\"{w}\">",
-            alt.replace('"', "&quot;")
-        ),
-        None => format!("![{}]({target})", alt.replace(']', "\\]")),
+/// A Markdown image, or an HTML `<img>` when a display width or alignment is set.
+/// `center` wraps the image in `<p align="center">`; the other alignments use the `align` attribute.
+pub fn render_link(
+    target: &str,
+    alt: &str,
+    width: Option<DisplayWidth>,
+    align: Option<Align>,
+) -> String {
+    if width.is_none() && align.is_none() {
+        return format!("![{}]({target})", alt.replace(']', "\\]"));
     }
+    let mut img = format!(
+        "<img src=\"{target}\" alt=\"{}\"",
+        alt.replace('"', "&quot;")
+    );
+    match width {
+        Some(DisplayWidth::Px(w)) => img.push_str(&format!(" width=\"{w}\"")),
+        Some(DisplayWidth::Percent(p)) => img.push_str(&format!(" width=\"{p}%\"")),
+        None => {}
+    }
+    match align {
+        Some(Align::Center) => return format!("<p align=\"center\">{img}></p>"),
+        Some(a) => img.push_str(&format!(" align=\"{}\"", a.as_str())),
+        None => {}
+    }
+    img.push('>');
+    img
 }
 
-pub fn render_alt(template: &str, note_stem: &str, file_stem: &str) -> String {
+pub fn render_alt(template: &str, note_stem: &str, file_stem: &str, text: &str) -> String {
     template
         .replace("{note}", note_stem)
         .replace("{file}", file_stem)
+        .replace("{text}", text)
 }
 
 pub(crate) fn line_at(doc: &str, line: u32) -> &str {
@@ -144,7 +164,7 @@ pub fn build_edit(doc: &str, range: Range, placement: LinkPlacement, link: &str)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{LinkPath, LinkPlacement};
+    use crate::config::{Align, DisplayWidth, LinkPath, LinkPlacement};
     use lsp_types::{Position, Range};
     use std::path::Path;
 
@@ -246,27 +266,30 @@ mod tests {
 
     #[test]
     fn markdown_link() {
-        assert_eq!(render_link("a/x.png", "cat", None), "![cat](a/x.png)");
+        assert_eq!(render_link("a/x.png", "cat", None, None), "![cat](a/x.png)");
     }
 
     #[test]
     fn html_when_display_width() {
         assert_eq!(
-            render_link("x.png", "cat", Some(400)),
+            render_link("x.png", "cat", Some(DisplayWidth::Px(400)), None),
             "<img src=\"x.png\" alt=\"cat\" width=\"400\">"
         );
     }
 
     #[test]
     fn alt_is_escaped() {
-        assert_eq!(render_link("x.png", "a]b", None), "![a\\]b](x.png)");
-        assert!(render_link("x.png", "a\"b", Some(10)).contains("alt=\"a&quot;b\""));
+        assert_eq!(render_link("x.png", "a]b", None, None), "![a\\]b](x.png)");
+        assert!(
+            render_link("x.png", "a\"b", Some(DisplayWidth::Px(10)), None)
+                .contains("alt=\"a&quot;b\"")
+        );
     }
 
     #[test]
     fn alt_template() {
         assert_eq!(
-            render_alt("{note}: {file}", "notes", "img-1"),
+            render_alt("{note}: {file}", "notes", "img-1", ""),
             "notes: img-1"
         );
     }
@@ -343,5 +366,54 @@ mod tests {
     fn crlf_does_not_count_as_text() {
         let e = build_edit("a\r\n\r\nb", at(1, 0), LinkPlacement::OwnLine, "L");
         assert_eq!(e.new_text, "L");
+    }
+
+    #[test]
+    fn html_percent_width() {
+        assert_eq!(
+            render_link("x.png", "c", Some(DisplayWidth::Percent(50)), None),
+            "<img src=\"x.png\" alt=\"c\" width=\"50%\">"
+        );
+    }
+
+    #[test]
+    fn html_align_attribute() {
+        for (a, name) in [
+            (Align::Left, "left"),
+            (Align::Right, "right"),
+            (Align::Top, "top"),
+            (Align::Middle, "middle"),
+            (Align::Bottom, "bottom"),
+        ] {
+            assert_eq!(
+                render_link("x.png", "c", None, Some(a)),
+                format!("<img src=\"x.png\" alt=\"c\" align=\"{name}\">")
+            );
+        }
+    }
+
+    #[test]
+    fn centered_is_wrapped_in_a_paragraph() {
+        assert_eq!(
+            render_link("x.png", "c", None, Some(Align::Center)),
+            "<p align=\"center\"><img src=\"x.png\" alt=\"c\"></p>"
+        );
+        assert_eq!(
+            render_link(
+                "x.png",
+                "c",
+                Some(DisplayWidth::Percent(50)),
+                Some(Align::Center)
+            ),
+            "<p align=\"center\"><img src=\"x.png\" alt=\"c\" width=\"50%\"></p>"
+        );
+    }
+
+    #[test]
+    fn width_and_align_together() {
+        assert_eq!(
+            render_link("x.png", "c", Some(DisplayWidth::Px(300)), Some(Align::Left)),
+            "<img src=\"x.png\" alt=\"c\" width=\"300\" align=\"left\">"
+        );
     }
 }

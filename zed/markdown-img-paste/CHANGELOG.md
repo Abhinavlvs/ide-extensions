@@ -7,6 +7,10 @@ All notable changes to this extension are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Preset actions (25% / 50% width, centered, float left / right) and user-defined
+  `presets`; `align` and `displayWidth` (px or %) settings that write HTML.
+- "Paste image named from selection" and "named from heading" actions, with the
+  `{text}` token and `namedTemplate` setting.
 - Default save folder is `md-assets/<note name>/`, one folder per note, each with
   its own counter, so it does not clash with other `assets` folders.
 - Default file names are sequential: `img-0001.png`, `img-0002.png`, ... The
