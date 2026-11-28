@@ -7,6 +7,9 @@ All notable changes to this extension are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `padding` setting: by default one blank line above and below an image that sits
+  on its own line, so it no longer touches the text above. Optional left and right
+  margins in pixels.
 - Preset actions (25% / 50% width, centered, float left / right) and user-defined
   `presets`; `align` and `displayWidth` (px or %) settings that write HTML.
 - "Paste image named from selection" and "named from heading" actions, with the

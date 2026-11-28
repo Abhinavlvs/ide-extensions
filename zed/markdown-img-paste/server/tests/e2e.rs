@@ -941,3 +941,53 @@ fn naming_commands_without_text_explain_what_to_do() {
         "{m:?}"
     );
 }
+
+#[test]
+fn default_padding_keeps_the_image_off_the_line_above() {
+    let (_g, img) = fake_image();
+    let mut s = Session::start(
+        &[("MIP_TEST_IMAGE", &img)],
+        Value::Null,
+        "chronological order.\n",
+    );
+    s.paste(rng(1, 0, 0));
+    assert_eq!(s.edit().0, "\n![](md-assets/note/img-0001.png)");
+}
+
+#[test]
+fn padding_can_be_turned_off_or_widened() {
+    let (_g, img) = fake_image();
+    let mut s = Session::start(&[("MIP_TEST_IMAGE", &img)], json!({"padding": 0}), "text\n");
+    s.paste(rng(1, 0, 0));
+    assert_eq!(s.edit().0, "![](md-assets/note/img-0001.png)");
+    let mut s = Session::start(
+        &[("MIP_TEST_IMAGE", &img)],
+        json!({"padding": {"top": 2, "bottom": 2}}),
+        "text\n\nmore",
+    );
+    s.paste(rng(1, 0, 0));
+    assert_eq!(s.edit().0, "\n\n![](md-assets/note/img-0001.png)\n\n");
+}
+
+#[test]
+fn side_padding_writes_html_margins() {
+    let (_g, img) = fake_image();
+    let mut s = Session::start(
+        &[("MIP_TEST_IMAGE", &img)],
+        json!({"padding": {"left": 8, "right": 8}}),
+        "",
+    );
+    s.paste(rng(0, 0, 0));
+    assert_eq!(
+        s.edit().0,
+        "<img src=\"md-assets/note/img-0001.png\" alt=\"\" style=\"margin-left:8px;margin-right:8px\">"
+    );
+}
+
+#[test]
+fn padding_in_the_middle_of_a_sentence_is_left_alone() {
+    let (_g, img) = fake_image();
+    let mut s = Session::start(&[("MIP_TEST_IMAGE", &img)], Value::Null, "see here now");
+    s.paste(rng(0, 4, 4));
+    assert_eq!(s.edit().0, "![](md-assets/note/img-0001.png)");
+}

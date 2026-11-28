@@ -10,7 +10,7 @@ use time::OffsetDateTime;
 
 use crate::clipboard::{self, ClipboardContent};
 use crate::config::{Config, LinkPlacement, OnCollision};
-use crate::insert::{build_edit, link_target, render_alt, render_link, save_dir};
+use crate::insert::{LinkStyle, build_edit, link_target, render_alt, render_link, save_dir};
 use crate::naming::{NameCtx, Resolved, next_seq, render_name, resolve, seq_affixes};
 use crate::process::{self, Encoded, ImageOpts, RawImage};
 use crate::remote::{self, ImageRef, RefKind};
@@ -128,8 +128,12 @@ impl<'a> Saver<'a> {
         render_link(
             &self.target(path),
             &alt,
-            self.cfg.display_width,
-            self.cfg.align,
+            &LinkStyle {
+                width: self.cfg.display_width,
+                align: self.cfg.align,
+                pad_left: self.cfg.padding.left,
+                pad_right: self.cfg.padding.right,
+            },
         )
     }
 }
@@ -212,7 +216,13 @@ fn link_edit(
         let path = saver.save(enc, i as u32 + 1)?;
         links.push(saver.link(&path));
     }
-    let edit = build_edit(job.doc, range, placement, &links.join("\n"));
+    let edit = build_edit(
+        job.doc,
+        range,
+        placement,
+        &links.join("\n"),
+        &job.cfg.padding,
+    );
     Ok(Outcome {
         edits: vec![edit],
         warnings: vec![],

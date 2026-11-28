@@ -67,6 +67,27 @@ pub enum DisplayWidth {
     Percent(u32),
 }
 
+/// Space around an inserted image. `top` and `bottom` are blank lines (plain Markdown);
+/// `left` and `right` are pixels and need an HTML `<img>` with inline margins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Padding {
+    pub top: u32,
+    pub bottom: u32,
+    pub left: u32,
+    pub right: u32,
+}
+
+impl Default for Padding {
+    fn default() -> Self {
+        Padding {
+            top: 1,
+            bottom: 1,
+            left: 0,
+            right: 0,
+        }
+    }
+}
+
 /// A named set of setting overrides that becomes its own code action.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Preset {
@@ -141,6 +162,7 @@ pub struct Config {
     pub alt_text: String,
     pub display_width: Option<DisplayWidth>,
     pub align: Option<Align>,
+    pub padding: Padding,
     /// Name template for the "named from selection/heading" actions.
     pub named_template: String,
     pub presets: Vec<Preset>,
@@ -175,6 +197,7 @@ impl Config {
             alt_text: String::new(),
             display_width: None,
             align: None,
+            padding: Padding::default(),
             named_template: "{text}".into(),
             presets: Vec::new(),
             remote: RemoteCfg::default(),
@@ -193,6 +216,48 @@ fn bad(key: &str, reason: &str) -> ConfigError {
     ConfigError {
         key: key.into(),
         reason: reason.into(),
+    }
+}
+
+fn parse_padding(val: &Value, current: Padding) -> Result<Padding, ConfigError> {
+    let err = |what: &str| bad("padding", what);
+    let side = |v: &Value, name: &str, max: u64| -> Result<u32, ConfigError> {
+        match v.as_u64() {
+            Some(n) if n <= max => Ok(n as u32),
+            _ => Err(err(&format!(
+                "{name} must be a whole number from 0 to {max}"
+            ))),
+        }
+    };
+    match val {
+        Value::Object(m) => {
+            let mut p = current;
+            for (k, v) in m {
+                match k.as_str() {
+                    "top" => p.top = side(v, "top", 20)?,
+                    "bottom" => p.bottom = side(v, "bottom", 20)?,
+                    "left" => p.left = side(v, "left", 1000)?,
+                    "right" => p.right = side(v, "right", 1000)?,
+                    other => {
+                        return Err(err(&format!(
+                            "unknown key `{other}` (use top, bottom, left, right)"
+                        )));
+                    }
+                }
+            }
+            Ok(p)
+        }
+        Value::Number(_) => {
+            let n = side(val, "the number", 20)?;
+            Ok(Padding {
+                top: n,
+                bottom: n,
+                ..current
+            })
+        }
+        _ => Err(err(
+            "must be a number (blank lines above and below) or an object with top, bottom, left, right",
+        )),
     }
 }
 
@@ -254,6 +319,7 @@ fn apply_key(c: &mut Config, key: &str, val: &Value) -> Result<(), ConfigError> 
         "altText" => c.alt_text = parse(key, val)?,
         "displayWidth" => c.display_width = parse_display_width(val)?,
         "align" => c.align = parse(key, val)?,
+        "padding" => c.padding = parse_padding(val, c.padding)?,
         other => return Err(bad(other, "unknown setting")),
     }
     Ok(())
@@ -557,5 +623,78 @@ mod tests {
         assert_eq!(Config::default().named_template, "{text}");
         let c = Config::from_value(&json!({"namedTemplate": "{text}-{seq}"})).unwrap();
         assert_eq!(c.named_template, "{text}-{seq}");
+    }
+
+    #[test]
+    fn padding_defaults_to_one_blank_line_above_and_below() {
+        let c = Config::default();
+        assert_eq!(
+            c.padding,
+            Padding {
+                top: 1,
+                bottom: 1,
+                left: 0,
+                right: 0
+            }
+        );
+    }
+
+    #[test]
+    fn padding_number_sets_blank_lines_only() {
+        let c = Config::from_value(&json!({"padding": 2})).unwrap();
+        assert_eq!(
+            c.padding,
+            Padding {
+                top: 2,
+                bottom: 2,
+                left: 0,
+                right: 0
+            }
+        );
+    }
+
+    #[test]
+    fn padding_object_overrides_only_what_it_names() {
+        let c = Config::from_value(&json!({"padding": {"top": 0, "right": 12}})).unwrap();
+        assert_eq!(
+            c.padding,
+            Padding {
+                top: 0,
+                bottom: 1,
+                left: 0,
+                right: 12
+            }
+        );
+    }
+
+    #[test]
+    fn padding_rejects_bad_values() {
+        for bad in [
+            json!({"top": 99}),
+            json!({"left": 5000}),
+            json!({"diag": 1}),
+            json!("x"),
+            json!(-1),
+            json!({"top": 1.5}),
+            json!({"top": -1}),
+        ] {
+            let e = Config::from_value(&json!({"padding": bad.clone()})).unwrap_err();
+            assert!(e.to_string().contains("padding"), "{bad}: {e}");
+        }
+    }
+
+    #[test]
+    fn presets_can_set_padding() {
+        let c = Config::from_value(&json!({"presets": [{"title": "Roomy", "padding": {"top": 2, "bottom": 2, "left": 10, "right": 10}}]})).unwrap();
+        let applied = c.with_preset(c.presets.last().unwrap());
+        assert_eq!(
+            applied.padding,
+            Padding {
+                top: 2,
+                bottom: 2,
+                left: 10,
+                right: 10
+            }
+        );
     }
 }

@@ -5,7 +5,7 @@ use std::path::{Component, Path, PathBuf};
 use lsp_types::{Position, Range, TextEdit};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 
-use crate::config::{Align, DisplayWidth, LinkPath, LinkPlacement};
+use crate::config::{Align, DisplayWidth, LinkPath, LinkPlacement, Padding};
 
 const SEGMENT: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'-')
@@ -78,27 +78,42 @@ pub fn link_target(
     format!("{prefix}{}", segs.join("/"))
 }
 
-/// A Markdown image, or an HTML `<img>` when a display width or alignment is set.
+/// How an image is shown: width, alignment and side margins. Anything set means HTML.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LinkStyle {
+    pub width: Option<DisplayWidth>,
+    pub align: Option<Align>,
+    pub pad_left: u32,
+    pub pad_right: u32,
+}
+
+/// A Markdown image, or an HTML `<img>` when a display width, alignment or side margin is set.
 /// `center` wraps the image in `<p align="center">`; the other alignments use the `align` attribute.
-pub fn render_link(
-    target: &str,
-    alt: &str,
-    width: Option<DisplayWidth>,
-    align: Option<Align>,
-) -> String {
-    if width.is_none() && align.is_none() {
+pub fn render_link(target: &str, alt: &str, style: &LinkStyle) -> String {
+    if style.width.is_none() && style.align.is_none() && style.pad_left == 0 && style.pad_right == 0
+    {
         return format!("![{}]({target})", alt.replace(']', "\\]"));
     }
     let mut img = format!(
         "<img src=\"{target}\" alt=\"{}\"",
         alt.replace('"', "&quot;")
     );
-    match width {
+    match style.width {
         Some(DisplayWidth::Px(w)) => img.push_str(&format!(" width=\"{w}\"")),
         Some(DisplayWidth::Percent(p)) => img.push_str(&format!(" width=\"{p}%\"")),
         None => {}
     }
-    match align {
+    let mut margins = Vec::new();
+    if style.pad_left > 0 {
+        margins.push(format!("margin-left:{}px", style.pad_left));
+    }
+    if style.pad_right > 0 {
+        margins.push(format!("margin-right:{}px", style.pad_right));
+    }
+    if !margins.is_empty() {
+        img.push_str(&format!(" style=\"{}\"", margins.join(";")));
+    }
+    match style.align {
         Some(Align::Center) => return format!("<p align=\"center\">{img}></p>"),
         Some(a) => img.push_str(&format!(" align=\"{}\"", a.as_str())),
         None => {}
@@ -136,27 +151,105 @@ pub(crate) fn utf16_len(s: &str) -> u32 {
     s.chars().map(|c| c.len_utf16() as u32).sum()
 }
 
-pub fn build_edit(doc: &str, range: Range, placement: LinkPlacement, link: &str) -> TextEdit {
+fn is_blank(l: &str) -> bool {
+    l.trim().is_empty()
+}
+
+/// Blank lines directly above `line`, or `None` when there is no text above at all.
+fn blanks_above(lines: &[&str], line: usize) -> Option<u32> {
+    let mut gap = 0;
+    for l in lines[..line.min(lines.len())].iter().rev() {
+        if is_blank(l) {
+            gap += 1;
+        } else {
+            return Some(gap);
+        }
+    }
+    None
+}
+
+/// Blank lines directly below `line`, or `None` when there is no text below at all.
+fn blanks_below(lines: &[&str], line: usize) -> Option<u32> {
+    let mut gap = 0;
+    for l in lines.iter().skip(line + 1) {
+        if is_blank(l) {
+            gap += 1;
+        } else {
+            return Some(gap);
+        }
+    }
+    None
+}
+
+/// Newlines to put before and after the link. An image that ends up alone on its line gets
+/// `pad.top` / `pad.bottom` blank lines against neighbouring text (existing blank lines count).
+/// An image in the middle of a sentence is left inline unless `force_own_line` is set.
+fn surround(
+    doc: &str,
+    start: Position,
+    end: Position,
+    force_own_line: bool,
+    pad: &Padding,
+) -> (String, String) {
+    let before = split_utf16(line_at(doc, start.line), start.character).0;
+    let after = split_utf16(line_at(doc, end.line), end.character).1;
+    let (before_blank, after_blank) = (is_blank(before), is_blank(after));
+    if !(force_own_line || (before_blank && after_blank)) {
+        return (String::new(), String::new());
+    }
+    let lines: Vec<&str> = doc.split('\n').collect();
+    let nl = |n: u32| "\n".repeat(n as usize);
+    let pre = if !before_blank {
+        nl(1 + pad.top)
+    } else {
+        blanks_above(&lines, start.line as usize)
+            .map_or(String::new(), |g| nl(pad.top.saturating_sub(g)))
+    };
+    let post = if !after_blank {
+        nl(1 + pad.bottom)
+    } else {
+        blanks_below(&lines, end.line as usize)
+            .map_or(String::new(), |g| nl(pad.bottom.saturating_sub(g)))
+    };
+    (pre, post)
+}
+
+pub fn build_edit(
+    doc: &str,
+    range: Range,
+    placement: LinkPlacement,
+    link: &str,
+    pad: &Padding,
+) -> TextEdit {
     let start = range.start;
     match placement {
-        LinkPlacement::Cursor => TextEdit::new(Range::new(start, start), link.to_string()),
-        LinkPlacement::ReplaceSelection => TextEdit::new(range, link.to_string()),
-        LinkPlacement::OwnLine => {
-            let (before, after) = split_utf16(line_at(doc, start.line), start.character);
-            let pre = if before.trim().is_empty() { "" } else { "\n" };
-            let post = if after.trim().is_empty() { "" } else { "\n" };
-            TextEdit::new(Range::new(start, start), format!("{pre}{link}{post}"))
-        }
         LinkPlacement::EndOfFile => {
             let last_idx = doc.split('\n').count() as u32 - 1;
             let last = doc.rsplit('\n').next().unwrap_or("");
             let pos = Position::new(last_idx, utf16_len(last));
-            let text = if doc.is_empty() || doc.ends_with('\n') {
+            let text = if doc.is_empty() {
                 format!("{link}\n")
             } else {
-                format!("\n{link}\n")
+                let trailing = doc
+                    .chars()
+                    .rev()
+                    .take_while(|c| matches!(c, '\n' | '\r'))
+                    .filter(|c| *c == '\n')
+                    .count() as u32;
+                format!(
+                    "{}{link}\n",
+                    "\n".repeat((pad.top + 1).saturating_sub(trailing) as usize)
+                )
             };
             TextEdit::new(Range::new(pos, pos), text)
+        }
+        LinkPlacement::ReplaceSelection => {
+            let (pre, post) = surround(doc, start, range.end, false, pad);
+            TextEdit::new(range, format!("{pre}{link}{post}"))
+        }
+        LinkPlacement::Cursor | LinkPlacement::OwnLine => {
+            let (pre, post) = surround(doc, start, start, placement == LinkPlacement::OwnLine, pad);
+            TextEdit::new(Range::new(start, start), format!("{pre}{link}{post}"))
         }
     }
 }
@@ -164,9 +257,40 @@ pub fn build_edit(doc: &str, range: Range, placement: LinkPlacement, link: &str)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::Padding;
     use crate::config::{Align, DisplayWidth, LinkPath, LinkPlacement};
     use lsp_types::{Position, Range};
     use std::path::Path;
+
+    fn rl(t: &str, a: &str, w: Option<DisplayWidth>, al: Option<Align>) -> String {
+        render_link(
+            t,
+            a,
+            &LinkStyle {
+                width: w,
+                align: al,
+                ..Default::default()
+            },
+        )
+    }
+
+    fn pad(top: u32, bottom: u32) -> Padding {
+        Padding {
+            top,
+            bottom,
+            left: 0,
+            right: 0,
+        }
+    }
+
+    /// Edit with no blank-line padding.
+    fn be(doc: &str, range: Range, placement: LinkPlacement, link: &str) -> lsp_types::TextEdit {
+        build_edit(doc, range, placement, link, &pad(0, 0))
+    }
+
+    fn bp(doc: &str, range: Range, placement: LinkPlacement, top: u32, bottom: u32) -> String {
+        build_edit(doc, range, placement, "L", &pad(top, bottom)).new_text
+    }
 
     fn at(l: u32, c: u32) -> Range {
         Range::new(Position::new(l, c), Position::new(l, c))
@@ -266,24 +390,21 @@ mod tests {
 
     #[test]
     fn markdown_link() {
-        assert_eq!(render_link("a/x.png", "cat", None, None), "![cat](a/x.png)");
+        assert_eq!(rl("a/x.png", "cat", None, None), "![cat](a/x.png)");
     }
 
     #[test]
     fn html_when_display_width() {
         assert_eq!(
-            render_link("x.png", "cat", Some(DisplayWidth::Px(400)), None),
+            rl("x.png", "cat", Some(DisplayWidth::Px(400)), None),
             "<img src=\"x.png\" alt=\"cat\" width=\"400\">"
         );
     }
 
     #[test]
     fn alt_is_escaped() {
-        assert_eq!(render_link("x.png", "a]b", None, None), "![a\\]b](x.png)");
-        assert!(
-            render_link("x.png", "a\"b", Some(DisplayWidth::Px(10)), None)
-                .contains("alt=\"a&quot;b\"")
-        );
+        assert_eq!(rl("x.png", "a]b", None, None), "![a\\]b](x.png)");
+        assert!(rl("x.png", "a\"b", Some(DisplayWidth::Px(10)), None).contains("alt=\"a&quot;b\""));
     }
 
     #[test]
@@ -296,7 +417,7 @@ mod tests {
 
     #[test]
     fn edit_at_cursor() {
-        let e = build_edit("hello", at(0, 5), LinkPlacement::Cursor, "L");
+        let e = be("hello", at(0, 5), LinkPlacement::Cursor, "L");
         assert_eq!(e.range, at(0, 5));
         assert_eq!(e.new_text, "L");
     }
@@ -304,74 +425,74 @@ mod tests {
     #[test]
     fn cursor_placement_does_not_replace_selection() {
         let sel = Range::new(Position::new(0, 1), Position::new(0, 4));
-        let e = build_edit("hello", sel, LinkPlacement::Cursor, "L");
+        let e = be("hello", sel, LinkPlacement::Cursor, "L");
         assert_eq!(e.range, at(0, 1));
     }
 
     #[test]
     fn edit_own_line_mid_text() {
-        let e = build_edit("ab cd", at(0, 3), LinkPlacement::OwnLine, "L");
+        let e = be("ab cd", at(0, 3), LinkPlacement::OwnLine, "L");
         assert_eq!(e.new_text, "\nL\n");
     }
 
     #[test]
     fn edit_own_line_on_empty_line() {
-        let e = build_edit("a\n\nb", at(1, 0), LinkPlacement::OwnLine, "L");
+        let e = be("a\n\nb", at(1, 0), LinkPlacement::OwnLine, "L");
         assert_eq!(e.new_text, "L");
     }
 
     #[test]
     fn edit_own_line_end_of_text_only_prefix() {
-        let e = build_edit("ab", at(0, 2), LinkPlacement::OwnLine, "L");
+        let e = be("ab", at(0, 2), LinkPlacement::OwnLine, "L");
         assert_eq!(e.new_text, "\nL");
     }
 
     #[test]
     fn edit_replace_selection() {
         let sel = Range::new(Position::new(0, 1), Position::new(0, 4));
-        let e = build_edit("hello", sel, LinkPlacement::ReplaceSelection, "L");
+        let e = be("hello", sel, LinkPlacement::ReplaceSelection, "L");
         assert_eq!(e.range, sel);
         assert_eq!(e.new_text, "L");
     }
 
     #[test]
     fn edit_end_of_file() {
-        let e = build_edit("a\nb", at(0, 0), LinkPlacement::EndOfFile, "L");
+        let e = be("a\nb", at(0, 0), LinkPlacement::EndOfFile, "L");
         assert_eq!(e.range, at(1, 1));
         assert_eq!(e.new_text, "\nL\n");
     }
 
     #[test]
     fn edit_end_of_file_with_trailing_newline() {
-        let e = build_edit("a\n", at(0, 0), LinkPlacement::EndOfFile, "L");
+        let e = be("a\n", at(0, 0), LinkPlacement::EndOfFile, "L");
         assert_eq!(e.range, at(1, 0));
         assert_eq!(e.new_text, "L\n");
     }
 
     #[test]
     fn end_of_file_counts_utf16() {
-        let e = build_edit("a\n😀", at(0, 0), LinkPlacement::EndOfFile, "L");
+        let e = be("a\n😀", at(0, 0), LinkPlacement::EndOfFile, "L");
         assert_eq!(e.range, at(1, 2));
     }
 
     #[test]
     fn utf16_positions() {
         // "a😀b": cursor after the emoji is UTF-16 column 3. Text follows, so a newline goes after the link.
-        let e = build_edit("a😀b", at(0, 3), LinkPlacement::OwnLine, "L");
+        let e = be("a😀b", at(0, 3), LinkPlacement::OwnLine, "L");
         assert_eq!(e.range, at(0, 3));
         assert_eq!(e.new_text, "\nL\n");
     }
 
     #[test]
     fn crlf_does_not_count_as_text() {
-        let e = build_edit("a\r\n\r\nb", at(1, 0), LinkPlacement::OwnLine, "L");
+        let e = be("a\r\n\r\nb", at(1, 0), LinkPlacement::OwnLine, "L");
         assert_eq!(e.new_text, "L");
     }
 
     #[test]
     fn html_percent_width() {
         assert_eq!(
-            render_link("x.png", "c", Some(DisplayWidth::Percent(50)), None),
+            rl("x.png", "c", Some(DisplayWidth::Percent(50)), None),
             "<img src=\"x.png\" alt=\"c\" width=\"50%\">"
         );
     }
@@ -386,7 +507,7 @@ mod tests {
             (Align::Bottom, "bottom"),
         ] {
             assert_eq!(
-                render_link("x.png", "c", None, Some(a)),
+                rl("x.png", "c", None, Some(a)),
                 format!("<img src=\"x.png\" alt=\"c\" align=\"{name}\">")
             );
         }
@@ -395,11 +516,11 @@ mod tests {
     #[test]
     fn centered_is_wrapped_in_a_paragraph() {
         assert_eq!(
-            render_link("x.png", "c", None, Some(Align::Center)),
+            rl("x.png", "c", None, Some(Align::Center)),
             "<p align=\"center\"><img src=\"x.png\" alt=\"c\"></p>"
         );
         assert_eq!(
-            render_link(
+            rl(
                 "x.png",
                 "c",
                 Some(DisplayWidth::Percent(50)),
@@ -412,8 +533,116 @@ mod tests {
     #[test]
     fn width_and_align_together() {
         assert_eq!(
-            render_link("x.png", "c", Some(DisplayWidth::Px(300)), Some(Align::Left)),
+            rl("x.png", "c", Some(DisplayWidth::Px(300)), Some(Align::Left)),
             "<img src=\"x.png\" alt=\"c\" width=\"300\" align=\"left\">"
+        );
+    }
+
+    #[test]
+    fn side_padding_uses_inline_margins() {
+        let s = |l, r| LinkStyle {
+            pad_left: l,
+            pad_right: r,
+            ..Default::default()
+        };
+        assert_eq!(
+            render_link("x.png", "c", &s(8, 0)),
+            "<img src=\"x.png\" alt=\"c\" style=\"margin-left:8px\">"
+        );
+        assert_eq!(
+            render_link("x.png", "c", &s(0, 6)),
+            "<img src=\"x.png\" alt=\"c\" style=\"margin-right:6px\">"
+        );
+        assert_eq!(
+            render_link("x.png", "c", &s(8, 6)),
+            "<img src=\"x.png\" alt=\"c\" style=\"margin-left:8px;margin-right:6px\">"
+        );
+        assert_eq!(render_link("x.png", "c", &s(0, 0)), "![c](x.png)");
+    }
+
+    #[test]
+    fn blank_line_above_when_pasting_right_under_text() {
+        assert_eq!(bp("text\n", at(1, 0), LinkPlacement::Cursor, 1, 1), "\nL");
+    }
+
+    #[test]
+    fn blank_lines_on_both_sides_between_paragraphs() {
+        assert_eq!(
+            bp("text\n\nmore", at(1, 0), LinkPlacement::Cursor, 1, 1),
+            "\nL\n"
+        );
+    }
+
+    #[test]
+    fn existing_blank_lines_are_not_doubled() {
+        assert_eq!(
+            bp("text\n\n\nmore", at(2, 0), LinkPlacement::Cursor, 1, 1),
+            "L\n"
+        );
+        assert_eq!(
+            bp("text\n\n\n\nmore", at(2, 0), LinkPlacement::Cursor, 1, 1),
+            "L"
+        );
+    }
+
+    #[test]
+    fn no_padding_against_nothing() {
+        assert_eq!(bp("", at(0, 0), LinkPlacement::Cursor, 1, 1), "L");
+        assert_eq!(bp("\n\ntext", at(0, 0), LinkPlacement::Cursor, 1, 1), "L");
+        assert_eq!(
+            bp("text\n", at(1, 0), LinkPlacement::Cursor, 3, 3),
+            "\n\n\nL"
+        );
+    }
+
+    #[test]
+    fn inline_pastes_are_left_inline() {
+        assert_eq!(bp("ab cd", at(0, 3), LinkPlacement::Cursor, 1, 1), "L");
+    }
+
+    #[test]
+    fn own_line_adds_blank_lines_around_a_split_line() {
+        assert_eq!(
+            bp("ab cd", at(0, 3), LinkPlacement::OwnLine, 1, 1),
+            "\n\nL\n\n"
+        );
+        assert_eq!(bp("ab cd", at(0, 3), LinkPlacement::OwnLine, 0, 0), "\nL\n");
+    }
+
+    #[test]
+    fn end_of_file_padding() {
+        let e = |doc: &str| bp(doc, at(0, 0), LinkPlacement::EndOfFile, 1, 1);
+        assert_eq!(e("a"), "\n\nL\n");
+        assert_eq!(e("a\n"), "\nL\n");
+        assert_eq!(e("a\n\n"), "L\n");
+        assert_eq!(e(""), "L\n");
+    }
+
+    #[test]
+    fn replacing_a_whole_line_pads_but_a_partial_selection_stays_inline() {
+        let whole = Range::new(Position::new(1, 0), Position::new(1, 4));
+        assert_eq!(
+            bp("x\nname\ny", whole, LinkPlacement::ReplaceSelection, 1, 1),
+            "\nL\n"
+        );
+        let part = Range::new(Position::new(0, 4), Position::new(0, 8));
+        assert_eq!(
+            bp("see name now", part, LinkPlacement::ReplaceSelection, 1, 1),
+            "L"
+        );
+    }
+
+    #[test]
+    fn crlf_documents_count_blank_lines_too() {
+        assert_eq!(
+            bp(
+                "text\r\n\r\n\r\nmore",
+                at(2, 0),
+                LinkPlacement::Cursor,
+                1,
+                1
+            ),
+            "L\n"
         );
     }
 }
