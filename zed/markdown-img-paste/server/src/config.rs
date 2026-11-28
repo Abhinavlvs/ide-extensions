@@ -185,7 +185,7 @@ impl Config {
             slugify: true,
             on_collision: OnCollision::Suffix,
             save_to: "md-assets/{note}".into(),
-            link_placement: LinkPlacement::Cursor,
+            link_placement: LinkPlacement::OwnLine,
             link_path: LinkPath::Relative,
             url_encode: true,
             max_width: None,
@@ -445,7 +445,7 @@ mod tests {
         assert_eq!(c.scale, 1.0);
         assert!(c.slugify && c.url_encode);
         assert_eq!(c.on_collision, OnCollision::Suffix);
-        assert_eq!(c.link_placement, LinkPlacement::Cursor);
+        assert_eq!(c.link_placement, LinkPlacement::OwnLine);
         assert_eq!(c.link_path, LinkPath::Relative);
     }
 

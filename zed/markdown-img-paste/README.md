@@ -97,7 +97,7 @@ An invalid value shows an error message and the defaults are used.
 | `slugify` | `true` | Lowercase the name and replace runs of other characters with `-`. |
 | `onCollision` | `suffix` | `suffix` (`name-1.png`), `overwrite`, `skip` (reuse the existing file). |
 | `saveTo` | `md-assets/{note}` | `{note}` is the note's file name without extension, so `notes.md` saves to `md-assets/notes/` next to it and each note gets its own folder and its own `{seq}` counter. Other values: `same` (note's folder), any folder relative to the note, `{note}.assets`, `@/dir` (relative to the project root), or an absolute path. |
-| `linkPlacement` | `cursor` | `cursor`, `ownLine`, `replaceSelection`, `endOfFile`. |
+| `linkPlacement` | `ownLine` | `ownLine`: the image always goes on its own line, with the `padding` blank lines around it; a sentence is split at the cursor if needed. `cursor`: inline at the cursor, for small images inside a sentence. `replaceSelection`, `endOfFile`. |
 | `linkPath` | `relative` | `relative` or `rootRelative` (leading `/` from the project root). |
 | `urlEncode` | `true` | Percent-encode spaces and non-ASCII characters in the link. |
 | `maxWidth`, `maxHeight` | none | Pixels. Images are only ever shrunk, keeping the aspect ratio. |

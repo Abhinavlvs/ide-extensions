@@ -6,6 +6,9 @@ All notable changes to this extension are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- Default `linkPlacement` is now `ownLine`: an image always goes on its own line.
+
 ### Added
 - `padding` setting: by default one blank line above and below an image that sits
   on its own line, so it no longer touches the text above. Optional left and right
