@@ -48,7 +48,9 @@ pub fn read() -> Result<ClipboardContent, ClipboardError> {
 #[cfg(feature = "test-clipboard")]
 pub fn read() -> Result<ClipboardContent, ClipboardError> {
     if let Ok(list) = std::env::var("MIP_TEST_FILES") {
-        return Ok(ClipboardContent::Files(list.split(':').map(PathBuf::from).collect()));
+        return Ok(ClipboardContent::Files(
+            list.split(':').map(PathBuf::from).collect(),
+        ));
     }
     match std::env::var("MIP_TEST_IMAGE") {
         Ok(p) => crate::process::load(Path::new(&p))
@@ -60,12 +62,19 @@ pub fn read() -> Result<ClipboardContent, ClipboardError> {
 
 /// The image file named by the selection, or by the path under the cursor.
 /// Relative paths resolve against `base` (the note's folder).
+#[cfg(test)]
 pub fn path_at(doc: &str, range: Range, base: &Path) -> Option<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     path_at_with_home(doc, range, base, home.as_deref())
 }
 
-pub(crate) fn path_at_with_home(doc: &str, range: Range, base: &Path, home: Option<&Path>) -> Option<PathBuf> {
+#[cfg(test)]
+pub(crate) fn path_at_with_home(
+    doc: &str,
+    range: Range,
+    base: &Path,
+    home: Option<&Path>,
+) -> Option<PathBuf> {
     path_range_at_with_home(doc, range, base, home).map(|(p, _)| p)
 }
 
@@ -76,7 +85,12 @@ pub fn path_range_at(doc: &str, range: Range, base: &Path) -> Option<(PathBuf, R
     path_range_at_with_home(doc, range, base, home.as_deref())
 }
 
-fn path_range_at_with_home(doc: &str, range: Range, base: &Path, home: Option<&Path>) -> Option<(PathBuf, Range)> {
+fn path_range_at_with_home(
+    doc: &str,
+    range: Range,
+    base: &Path,
+    home: Option<&Path>,
+) -> Option<(PathBuf, Range)> {
     let line_no = range.start.line;
     let line = line_at(doc, line_no);
     let span = |s: usize, e: usize| {
@@ -90,7 +104,10 @@ fn path_range_at_with_home(doc: &str, range: Range, base: &Path, home: Option<&P
             return None;
         }
         let (_, rest) = split_utf16(line, range.start.character);
-        let (mid, _) = split_utf16(rest, range.end.character.saturating_sub(range.start.character));
+        let (mid, _) = split_utf16(
+            rest,
+            range.end.character.saturating_sub(range.start.character),
+        );
         vec![(mid.to_string(), range)]
     } else {
         let idx = split_utf16(line, range.start.character).0.len();
@@ -105,7 +122,10 @@ fn path_range_at_with_home(doc: &str, range: Range, base: &Path, home: Option<&P
 }
 
 fn quoted_at(line: &str, idx: usize) -> Option<(String, usize, usize)> {
-    let quotes: Vec<(usize, char)> = line.char_indices().filter(|(_, c)| *c == '"' || *c == '\'').collect();
+    let quotes: Vec<(usize, char)> = line
+        .char_indices()
+        .filter(|(_, c)| *c == '"' || *c == '\'')
+        .collect();
     let mut i = 0;
     while i < quotes.len() {
         let (open, q) = quotes[i];
@@ -141,11 +161,17 @@ fn token_at(line: &str, idx: usize) -> Option<(String, usize, usize)> {
     if let Some(s) = start {
         tokens.push((s, line.len()));
     }
-    tokens.into_iter().find(|&(s, e)| s <= idx && idx <= e).map(|(s, e)| (line[s..e].to_string(), s, e))
+    tokens
+        .into_iter()
+        .find(|&(s, e)| s <= idx && idx <= e)
+        .map(|(s, e)| (line[s..e].to_string(), s, e))
 }
 
 fn resolve_candidate(raw: &str, base: &Path, home: Option<&Path>) -> Option<PathBuf> {
-    let mut s = raw.trim().trim_matches(|c| matches!(c, '"' | '\'' | '<' | '>')).to_string();
+    let mut s = raw
+        .trim()
+        .trim_matches(|c| matches!(c, '"' | '\'' | '<' | '>'))
+        .to_string();
     if let Some(rest) = s.strip_prefix("file://") {
         s = percent_decode_str(rest).decode_utf8().ok()?.into_owned();
     }
@@ -227,7 +253,10 @@ mod tests {
     fn home_expansion() {
         let d = tempfile::tempdir().unwrap();
         let img = touch(d.path(), "h.png");
-        assert_eq!(path_at_with_home("~/h.png", cur(0, 2), Path::new("/nowhere"), Some(d.path())), Some(img));
+        assert_eq!(
+            path_at_with_home("~/h.png", cur(0, 2), Path::new("/nowhere"), Some(d.path())),
+            Some(img)
+        );
     }
 
     #[test]

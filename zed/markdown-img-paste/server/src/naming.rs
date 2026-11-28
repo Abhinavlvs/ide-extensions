@@ -3,8 +3,8 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use time::macros::format_description;
 use time::OffsetDateTime;
+use time::macros::format_description;
 
 use crate::config::OnCollision;
 
@@ -19,7 +19,9 @@ pub struct NameCtx {
 pub fn render_name(template: &str, ctx: &NameCtx, slug: bool) -> String {
     let timestamp = ctx
         .now
-        .format(format_description!("[year][month][day]-[hour][minute][second]"))
+        .format(format_description!(
+            "[year][month][day]-[hour][minute][second]"
+        ))
         .unwrap_or_default();
     let date = ctx
         .now
@@ -99,7 +101,10 @@ mod tests {
 
     #[test]
     fn renders_tokens() {
-        assert_eq!(render_name("{note}-{date}", &ctx(), true), "my-note-2026-11-28");
+        assert_eq!(
+            render_name("{note}-{date}", &ctx(), true),
+            "my-note-2026-11-28"
+        );
     }
 
     #[test]
@@ -142,28 +147,43 @@ mod tests {
     fn suffix_on_collision() {
         let d = tempfile::tempdir().unwrap();
         std::fs::write(d.path().join("a.png"), b"x").unwrap();
-        assert_eq!(resolve(d.path(), "a", "png", OnCollision::Suffix).unwrap(), Resolved::New(d.path().join("a-1.png")));
+        assert_eq!(
+            resolve(d.path(), "a", "png", OnCollision::Suffix).unwrap(),
+            Resolved::New(d.path().join("a-1.png"))
+        );
         std::fs::write(d.path().join("a-1.png"), b"x").unwrap();
-        assert_eq!(resolve(d.path(), "a", "png", OnCollision::Suffix).unwrap(), Resolved::New(d.path().join("a-2.png")));
+        assert_eq!(
+            resolve(d.path(), "a", "png", OnCollision::Suffix).unwrap(),
+            Resolved::New(d.path().join("a-2.png"))
+        );
     }
 
     #[test]
     fn free_name_is_new() {
         let d = tempfile::tempdir().unwrap();
-        assert_eq!(resolve(d.path(), "a", "png", OnCollision::Suffix).unwrap(), Resolved::New(d.path().join("a.png")));
+        assert_eq!(
+            resolve(d.path(), "a", "png", OnCollision::Suffix).unwrap(),
+            Resolved::New(d.path().join("a.png"))
+        );
     }
 
     #[test]
     fn overwrite_returns_same() {
         let d = tempfile::tempdir().unwrap();
         std::fs::write(d.path().join("a.png"), b"x").unwrap();
-        assert_eq!(resolve(d.path(), "a", "png", OnCollision::Overwrite).unwrap(), Resolved::New(d.path().join("a.png")));
+        assert_eq!(
+            resolve(d.path(), "a", "png", OnCollision::Overwrite).unwrap(),
+            Resolved::New(d.path().join("a.png"))
+        );
     }
 
     #[test]
     fn skip_returns_existing() {
         let d = tempfile::tempdir().unwrap();
         std::fs::write(d.path().join("a.png"), b"x").unwrap();
-        assert_eq!(resolve(d.path(), "a", "png", OnCollision::Skip).unwrap(), Resolved::Existing(d.path().join("a.png")));
+        assert_eq!(
+            resolve(d.path(), "a", "png", OnCollision::Skip).unwrap(),
+            Resolved::Existing(d.path().join("a.png"))
+        );
     }
 }

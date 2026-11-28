@@ -40,8 +40,6 @@ pub struct ImageOpts {
 pub struct Encoded {
     pub bytes: Vec<u8>,
     pub ext: &'static str,
-    pub width: u32,
-    pub height: u32,
 }
 
 /// Decode an image file. The extension decides what is accepted.
@@ -51,12 +49,19 @@ pub fn load(path: &Path) -> Result<RawImage, ProcessError> {
         .and_then(|e| e.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    if !matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp") {
+    if !matches!(
+        ext.as_str(),
+        "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp"
+    ) {
         return Err(ProcessError::Unsupported(ext));
     }
     let img = image::open(path).map_err(|e| ProcessError::Io(e.to_string()))?;
     let rgba = img.to_rgba8();
-    Ok(RawImage { width: rgba.width(), height: rgba.height(), rgba: rgba.into_raw() })
+    Ok(RawImage {
+        width: rgba.width(),
+        height: rgba.height(),
+        rgba: rgba.into_raw(),
+    })
 }
 
 fn target_size(w: u32, h: u32, opts: &ImageOpts) -> (u32, u32) {
@@ -93,13 +98,18 @@ pub fn process(img: RawImage, opts: &ImageOpts) -> Result<Encoded, ProcessError>
             (enc.encode(opts.quality as f32).to_vec(), "webp")
         }
     };
-    Ok(Encoded { bytes, ext, width: tw, height: th })
+    Ok(Encoded { bytes, ext })
 }
 
 fn encode_png(img: &RgbaImage, optimize: bool) -> Result<Vec<u8>, ProcessError> {
     let mut buf = Vec::new();
     image::codecs::png::PngEncoder::new(Cursor::new(&mut buf))
-        .write_image(img.as_raw(), img.width(), img.height(), image::ExtendedColorType::Rgba8)
+        .write_image(
+            img.as_raw(),
+            img.width(),
+            img.height(),
+            image::ExtendedColorType::Rgba8,
+        )
         .map_err(|e| ProcessError::Encode(e.to_string()))?;
     if optimize {
         buf = oxipng::optimize_from_memory(&buf, &oxipng::Options::from_preset(2))
@@ -118,7 +128,12 @@ fn encode_jpeg(img: &RgbaImage, quality: u8) -> Result<Vec<u8>, ProcessError> {
     }
     let mut buf = Vec::new();
     image::codecs::jpeg::JpegEncoder::new_with_quality(Cursor::new(&mut buf), quality)
-        .write_image(rgb.as_raw(), rgb.width(), rgb.height(), image::ExtendedColorType::Rgb8)
+        .write_image(
+            rgb.as_raw(),
+            rgb.width(),
+            rgb.height(),
+            image::ExtendedColorType::Rgb8,
+        )
         .map_err(|e| ProcessError::Encode(e.to_string()))?;
     Ok(buf)
 }
@@ -135,14 +150,30 @@ mod tests {
             for x in 0..w {
                 s = s.wrapping_mul(1664525).wrapping_add(1013904223);
                 let n = (s >> 24) as u8 / 8;
-                rgba.extend_from_slice(&[(x % 256) as u8 / 2 + n, (y % 256) as u8 / 2 + n, n * 4, 255]);
+                rgba.extend_from_slice(&[
+                    (x % 256) as u8 / 2 + n,
+                    (y % 256) as u8 / 2 + n,
+                    n * 4,
+                    255,
+                ]);
             }
         }
-        RawImage { width: w, height: h, rgba }
+        RawImage {
+            width: w,
+            height: h,
+            rgba,
+        }
     }
 
     fn opts() -> ImageOpts {
-        ImageOpts { max_width: None, max_height: None, scale: 1.0, format: Format::Png, quality: 85, lossless_compress: false }
+        ImageOpts {
+            max_width: None,
+            max_height: None,
+            scale: 1.0,
+            format: Format::Png,
+            quality: 85,
+            lossless_compress: false,
+        }
     }
 
     fn dims(e: &Encoded) -> (u32, u32) {
@@ -152,33 +183,68 @@ mod tests {
 
     #[test]
     fn scale_half() {
-        let e = process(noisy(400, 200), &ImageOpts { scale: 0.5, ..opts() }).unwrap();
-        assert_eq!((e.width, e.height), (200, 100));
+        let e = process(
+            noisy(400, 200),
+            &ImageOpts {
+                scale: 0.5,
+                ..opts()
+            },
+        )
+        .unwrap();
         assert_eq!(dims(&e), (200, 100));
     }
 
     #[test]
     fn max_width_keeps_ratio() {
-        let e = process(noisy(400, 200), &ImageOpts { max_width: Some(100), ..opts() }).unwrap();
-        assert_eq!((e.width, e.height), (100, 50));
+        let e = process(
+            noisy(400, 200),
+            &ImageOpts {
+                max_width: Some(100),
+                ..opts()
+            },
+        )
+        .unwrap();
+        assert_eq!(dims(&e), (100, 50));
     }
 
     #[test]
     fn max_height_keeps_ratio() {
-        let e = process(noisy(400, 200), &ImageOpts { max_height: Some(50), ..opts() }).unwrap();
-        assert_eq!((e.width, e.height), (100, 50));
+        let e = process(
+            noisy(400, 200),
+            &ImageOpts {
+                max_height: Some(50),
+                ..opts()
+            },
+        )
+        .unwrap();
+        assert_eq!(dims(&e), (100, 50));
     }
 
     #[test]
     fn never_upscales() {
-        let e = process(noisy(400, 200), &ImageOpts { max_width: Some(1000), ..opts() }).unwrap();
-        assert_eq!((e.width, e.height), (400, 200));
+        let e = process(
+            noisy(400, 200),
+            &ImageOpts {
+                max_width: Some(1000),
+                ..opts()
+            },
+        )
+        .unwrap();
+        assert_eq!(dims(&e), (400, 200));
     }
 
     #[test]
     fn scale_and_max_both_apply() {
-        let e = process(noisy(400, 200), &ImageOpts { scale: 0.5, max_width: Some(50), ..opts() }).unwrap();
-        assert_eq!((e.width, e.height), (50, 25));
+        let e = process(
+            noisy(400, 200),
+            &ImageOpts {
+                scale: 0.5,
+                max_width: Some(50),
+                ..opts()
+            },
+        )
+        .unwrap();
+        assert_eq!(dims(&e), (50, 25));
     }
 
     #[test]
@@ -190,8 +256,24 @@ mod tests {
 
     #[test]
     fn jpeg_quality_changes_size() {
-        let lo = process(noisy(200, 100), &ImageOpts { format: Format::Jpeg, quality: 20, ..opts() }).unwrap();
-        let hi = process(noisy(200, 100), &ImageOpts { format: Format::Jpeg, quality: 95, ..opts() }).unwrap();
+        let lo = process(
+            noisy(200, 100),
+            &ImageOpts {
+                format: Format::Jpeg,
+                quality: 20,
+                ..opts()
+            },
+        )
+        .unwrap();
+        let hi = process(
+            noisy(200, 100),
+            &ImageOpts {
+                format: Format::Jpeg,
+                quality: 95,
+                ..opts()
+            },
+        )
+        .unwrap();
         assert_eq!(lo.ext, "jpg");
         assert!(lo.bytes.len() < hi.bytes.len());
         assert_eq!(dims(&lo), (200, 100));
@@ -199,7 +281,14 @@ mod tests {
 
     #[test]
     fn webp_encodes() {
-        let e = process(noisy(64, 32), &ImageOpts { format: Format::Webp, ..opts() }).unwrap();
+        let e = process(
+            noisy(64, 32),
+            &ImageOpts {
+                format: Format::Webp,
+                ..opts()
+            },
+        )
+        .unwrap();
         assert_eq!(e.ext, "webp");
         assert_eq!(&e.bytes[0..4], b"RIFF");
         assert_eq!(dims(&e), (64, 32));
@@ -208,20 +297,41 @@ mod tests {
     #[test]
     fn lossless_compress_not_larger() {
         let a = process(noisy(128, 64), &opts()).unwrap();
-        let b = process(noisy(128, 64), &ImageOpts { lossless_compress: true, ..opts() }).unwrap();
+        let b = process(
+            noisy(128, 64),
+            &ImageOpts {
+                lossless_compress: true,
+                ..opts()
+            },
+        )
+        .unwrap();
         assert!(b.bytes.len() <= a.bytes.len());
         assert_eq!(dims(&b), (128, 64));
     }
 
     #[test]
     fn rejects_zero_size() {
-        let r = process(RawImage { width: 0, height: 0, rgba: vec![] }, &opts());
+        let r = process(
+            RawImage {
+                width: 0,
+                height: 0,
+                rgba: vec![],
+            },
+            &opts(),
+        );
         assert!(r.is_err());
     }
 
     #[test]
     fn rejects_mismatched_buffer() {
-        let r = process(RawImage { width: 2, height: 2, rgba: vec![0; 3] }, &opts());
+        let r = process(
+            RawImage {
+                width: 2,
+                height: 2,
+                rgba: vec![0; 3],
+            },
+            &opts(),
+        );
         assert!(r.is_err());
     }
 
@@ -229,7 +339,14 @@ mod tests {
     fn load_png_and_jpeg() {
         let d = tempfile::tempdir().unwrap();
         let png = process(noisy(16, 8), &opts()).unwrap();
-        let jpg = process(noisy(16, 8), &ImageOpts { format: Format::Jpeg, ..opts() }).unwrap();
+        let jpg = process(
+            noisy(16, 8),
+            &ImageOpts {
+                format: Format::Jpeg,
+                ..opts()
+            },
+        )
+        .unwrap();
         std::fs::write(d.path().join("a.png"), &png.bytes).unwrap();
         std::fs::write(d.path().join("b.JPG"), &jpg.bytes).unwrap();
         let a = load(&d.path().join("a.png")).unwrap();

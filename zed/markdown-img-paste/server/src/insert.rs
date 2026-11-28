@@ -3,11 +3,15 @@
 use std::path::{Component, Path, PathBuf};
 
 use lsp_types::{Position, Range, TextEdit};
-use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 
 use crate::config::{LinkPath, LinkPlacement};
 
-const SEGMENT: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'_').remove(b'.').remove(b'~');
+const SEGMENT: &AsciiSet = &NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'_')
+    .remove(b'.')
+    .remove(b'~');
 
 fn parent_dir(note: &Path) -> &Path {
     note.parent().unwrap_or_else(|| Path::new("."))
@@ -25,46 +29,76 @@ pub fn save_dir(spec: &str, note: &Path, project_root: Option<&Path>, note_stem:
         return project_root.unwrap_or(note_dir).join(rest);
     }
     let p = Path::new(&spec);
-    if p.is_absolute() { p.to_path_buf() } else { note_dir.join(p) }
+    if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        note_dir.join(p)
+    }
 }
 
 fn norm(p: &Path) -> Vec<Component<'_>> {
-    p.components().filter(|c| !matches!(c, Component::CurDir)).collect()
+    p.components()
+        .filter(|c| !matches!(c, Component::CurDir))
+        .collect()
 }
 
 fn segments(from_dir: &Path, to: &Path) -> Vec<String> {
     let (a, b) = (norm(from_dir), norm(to));
     let common = a.iter().zip(b.iter()).take_while(|(x, y)| x == y).count();
     let mut out: Vec<String> = vec!["..".to_string(); a.len() - common];
-    out.extend(b[common..].iter().map(|c| c.as_os_str().to_string_lossy().into_owned()));
+    out.extend(
+        b[common..]
+            .iter()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned()),
+    );
     out
 }
 
 /// The path written inside the link.
-pub fn link_target(note: &Path, image: &Path, project_root: Option<&Path>, mode: LinkPath, url_encode: bool) -> String {
-    let (mut segs, prefix) = match (mode, project_root.and_then(|r| image.strip_prefix(r).ok().map(|rel| (r, rel)))) {
+pub fn link_target(
+    note: &Path,
+    image: &Path,
+    project_root: Option<&Path>,
+    mode: LinkPath,
+    url_encode: bool,
+) -> String {
+    let (mut segs, prefix) = match (
+        mode,
+        project_root.and_then(|r| image.strip_prefix(r).ok().map(|rel| (r, rel))),
+    ) {
         (LinkPath::RootRelative, Some((root, _))) => (segments(root, image), "/"),
         _ => (segments(parent_dir(note), image), ""),
     };
     if url_encode {
-        segs = segs.iter().map(|s| utf8_percent_encode(s, SEGMENT).to_string()).collect();
+        segs = segs
+            .iter()
+            .map(|s| utf8_percent_encode(s, SEGMENT).to_string())
+            .collect();
     }
     format!("{prefix}{}", segs.join("/"))
 }
 
 pub fn render_link(target: &str, alt: &str, display_width: Option<u32>) -> String {
     match display_width {
-        Some(w) => format!("<img src=\"{target}\" alt=\"{}\" width=\"{w}\">", alt.replace('"', "&quot;")),
+        Some(w) => format!(
+            "<img src=\"{target}\" alt=\"{}\" width=\"{w}\">",
+            alt.replace('"', "&quot;")
+        ),
         None => format!("![{}]({target})", alt.replace(']', "\\]")),
     }
 }
 
 pub fn render_alt(template: &str, note_stem: &str, file_stem: &str) -> String {
-    template.replace("{note}", note_stem).replace("{file}", file_stem)
+    template
+        .replace("{note}", note_stem)
+        .replace("{file}", file_stem)
 }
 
 pub(crate) fn line_at(doc: &str, line: u32) -> &str {
-    doc.split('\n').nth(line as usize).unwrap_or("").trim_end_matches('\r')
+    doc.split('\n')
+        .nth(line as usize)
+        .unwrap_or("")
+        .trim_end_matches('\r')
 }
 
 pub(crate) fn split_utf16(s: &str, col: u32) -> (&str, &str) {
@@ -122,46 +156,91 @@ mod tests {
     fn save_dir_variants() {
         let note = Path::new("/p/docs/a.md");
         let root = Some(Path::new("/p"));
-        assert_eq!(save_dir("assets", note, root, "a"), Path::new("/p/docs/assets"));
+        assert_eq!(
+            save_dir("assets", note, root, "a"),
+            Path::new("/p/docs/assets")
+        );
         assert_eq!(save_dir("same", note, root, "a"), Path::new("/p/docs"));
-        assert_eq!(save_dir("{note}.assets", note, root, "a"), Path::new("/p/docs/a.assets"));
+        assert_eq!(
+            save_dir("{note}.assets", note, root, "a"),
+            Path::new("/p/docs/a.assets")
+        );
         assert_eq!(save_dir("/tmp/img", note, root, "a"), Path::new("/tmp/img"));
-        assert_eq!(save_dir("@/images", note, root, "a"), Path::new("/p/images"));
+        assert_eq!(
+            save_dir("@/images", note, root, "a"),
+            Path::new("/p/images")
+        );
     }
 
     #[test]
     fn relative_link() {
-        let t = link_target(Path::new("/p/docs/a.md"), Path::new("/p/docs/assets/x.png"), Some(Path::new("/p")), LinkPath::Relative, true);
+        let t = link_target(
+            Path::new("/p/docs/a.md"),
+            Path::new("/p/docs/assets/x.png"),
+            Some(Path::new("/p")),
+            LinkPath::Relative,
+            true,
+        );
         assert_eq!(t, "assets/x.png");
     }
 
     #[test]
     fn parent_relative_link() {
-        let t = link_target(Path::new("/p/docs/a.md"), Path::new("/p/img/x.png"), Some(Path::new("/p")), LinkPath::Relative, true);
+        let t = link_target(
+            Path::new("/p/docs/a.md"),
+            Path::new("/p/img/x.png"),
+            Some(Path::new("/p")),
+            LinkPath::Relative,
+            true,
+        );
         assert_eq!(t, "../img/x.png");
     }
 
     #[test]
     fn root_relative_link() {
-        let t = link_target(Path::new("/p/docs/a.md"), Path::new("/p/docs/assets/x.png"), Some(Path::new("/p")), LinkPath::RootRelative, true);
+        let t = link_target(
+            Path::new("/p/docs/a.md"),
+            Path::new("/p/docs/assets/x.png"),
+            Some(Path::new("/p")),
+            LinkPath::RootRelative,
+            true,
+        );
         assert_eq!(t, "/docs/assets/x.png");
     }
 
     #[test]
     fn root_relative_without_root_falls_back() {
-        let t = link_target(Path::new("/p/docs/a.md"), Path::new("/p/docs/assets/x.png"), None, LinkPath::RootRelative, true);
+        let t = link_target(
+            Path::new("/p/docs/a.md"),
+            Path::new("/p/docs/assets/x.png"),
+            None,
+            LinkPath::RootRelative,
+            true,
+        );
         assert_eq!(t, "assets/x.png");
     }
 
     #[test]
     fn url_encodes_spaces_and_unicode() {
-        let t = link_target(Path::new("/p/my note.md"), Path::new("/p/my note.assets/é x.png"), None, LinkPath::Relative, true);
+        let t = link_target(
+            Path::new("/p/my note.md"),
+            Path::new("/p/my note.assets/é x.png"),
+            None,
+            LinkPath::Relative,
+            true,
+        );
         assert_eq!(t, "my%20note.assets/%C3%A9%20x.png");
     }
 
     #[test]
     fn no_encode_when_disabled() {
-        let t = link_target(Path::new("/p/a.md"), Path::new("/p/my img.png"), None, LinkPath::Relative, false);
+        let t = link_target(
+            Path::new("/p/a.md"),
+            Path::new("/p/my img.png"),
+            None,
+            LinkPath::Relative,
+            false,
+        );
         assert_eq!(t, "my img.png");
     }
 
@@ -172,7 +251,10 @@ mod tests {
 
     #[test]
     fn html_when_display_width() {
-        assert_eq!(render_link("x.png", "cat", Some(400)), "<img src=\"x.png\" alt=\"cat\" width=\"400\">");
+        assert_eq!(
+            render_link("x.png", "cat", Some(400)),
+            "<img src=\"x.png\" alt=\"cat\" width=\"400\">"
+        );
     }
 
     #[test]
@@ -183,7 +265,10 @@ mod tests {
 
     #[test]
     fn alt_template() {
-        assert_eq!(render_alt("{note}: {file}", "notes", "img-1"), "notes: img-1");
+        assert_eq!(
+            render_alt("{note}: {file}", "notes", "img-1"),
+            "notes: img-1"
+        );
     }
 
     #[test]

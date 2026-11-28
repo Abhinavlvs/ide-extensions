@@ -1,7 +1,7 @@
 //! User configuration, read from Zed's `initialization_options`.
 
-use serde::de::DeserializeOwned;
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -133,7 +133,11 @@ impl Config {
         if !(1..=100).contains(&c.quality) {
             return Err(bad("quality", "must be between 1 and 100"));
         }
-        for (key, val) in [("maxWidth", c.max_width), ("maxHeight", c.max_height), ("displayWidth", c.display_width)] {
+        for (key, val) in [
+            ("maxWidth", c.max_width),
+            ("maxHeight", c.max_height),
+            ("displayWidth", c.display_width),
+        ] {
             if val == Some(0) {
                 return Err(bad(key, "must be greater than 0"));
             }
@@ -163,7 +167,9 @@ mod tests {
 
     #[test]
     fn overrides_apply() {
-        let c = Config::from_value(&json!({"format":"webp","maxWidth":800,"linkPlacement":"ownLine"})).unwrap();
+        let c =
+            Config::from_value(&json!({"format":"webp","maxWidth":800,"linkPlacement":"ownLine"}))
+                .unwrap();
         assert_eq!(c.format, Format::Webp);
         assert_eq!(c.max_width, Some(800));
         assert_eq!(c.link_placement, LinkPlacement::OwnLine);

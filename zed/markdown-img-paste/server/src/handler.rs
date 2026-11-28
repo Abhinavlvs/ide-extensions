@@ -1,0 +1,262 @@
+//! LSP plumbing: capabilities, document tracking, code actions and command execution.
+
+use std::collections::HashMap;
+use std::error::Error;
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
+
+use lsp_server::{Connection, ErrorCode, Message, Notification, Request, RequestId, Response};
+use lsp_types::{
+    ApplyWorkspaceEditParams, CodeAction, CodeActionOrCommand, CodeActionParams,
+    CodeActionProviderCapability, Command, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
+    DidOpenTextDocumentParams, ExecuteCommandOptions, ExecuteCommandParams, MessageType, Range,
+    ServerCapabilities, ShowMessageParams, TextDocumentSyncCapability, TextDocumentSyncKind, Uri,
+    WorkspaceEdit,
+};
+use percent_encoding::percent_decode_str;
+use serde_json::{Value, json};
+
+use crate::clipboard;
+use crate::config::Config;
+use crate::paste::{self, Job, Source};
+
+const PASTE: &str = "markdown-img-paste.paste";
+const IMPORT: &str = "markdown-img-paste.importPath";
+
+struct State {
+    cfg: Config,
+    roots: Vec<PathBuf>,
+    docs: HashMap<String, String>,
+    next_id: i32,
+}
+
+pub fn uri_to_path(uri: &str) -> Option<PathBuf> {
+    let rest = uri.strip_prefix("file://")?;
+    Some(PathBuf::from(
+        percent_decode_str(rest).decode_utf8().ok()?.into_owned(),
+    ))
+}
+
+fn capabilities() -> Value {
+    serde_json::to_value(ServerCapabilities {
+        text_document_sync: Some(TextDocumentSyncCapability::Kind(TextDocumentSyncKind::FULL)),
+        code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
+        execute_command_provider: Some(ExecuteCommandOptions {
+            commands: vec![PASTE.into(), IMPORT.into()],
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
+    .unwrap_or(Value::Null)
+}
+
+pub fn serve(conn: &Connection) -> Result<(), Box<dyn Error + Sync + Send>> {
+    let (id, params) = conn.initialize_start()?;
+    let options = params
+        .get("initializationOptions")
+        .cloned()
+        .unwrap_or(Value::Null);
+    let mut roots: Vec<PathBuf> = params["workspaceFolders"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|f| f["uri"].as_str().and_then(uri_to_path))
+                .collect()
+        })
+        .unwrap_or_default();
+    if roots.is_empty() {
+        roots.extend(params["rootUri"].as_str().and_then(uri_to_path));
+    }
+    let (cfg, config_error) = match Config::from_value(&options) {
+        Ok(c) => (c, None),
+        Err(e) => (Config::default(), Some(e.to_string())),
+    };
+    conn.initialize_finish(
+        id,
+        json!({"capabilities": capabilities(), "serverInfo": {"name": "markdown-img-paste"}}),
+    )?;
+    if let Some(e) = config_error {
+        show(
+            conn,
+            format!("markdown-img-paste: {e}. Using default settings."),
+        );
+    }
+
+    let mut st = State {
+        cfg,
+        roots,
+        docs: HashMap::new(),
+        next_id: 1,
+    };
+    for msg in &conn.receiver {
+        match msg {
+            Message::Request(req) => {
+                if conn.handle_shutdown(&req)? {
+                    return Ok(());
+                }
+                on_request(conn, &mut st, req);
+            }
+            Message::Notification(n) => on_notification(&mut st, n),
+            Message::Response(r) => {
+                let applied = r
+                    .response_result
+                    .as_ref()
+                    .map(|v| v["applied"] != json!(false))
+                    .unwrap_or(false);
+                if !applied {
+                    show(
+                        conn,
+                        "markdown-img-paste: the editor did not apply the change".into(),
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn show(conn: &Connection, message: String) {
+    let params = ShowMessageParams {
+        typ: MessageType::ERROR,
+        message,
+    };
+    let _ = conn.sender.send(Message::Notification(Notification::new(
+        "window/showMessage".into(),
+        params,
+    )));
+}
+
+fn on_notification(st: &mut State, n: Notification) {
+    match n.method.as_str() {
+        "textDocument/didOpen" => {
+            if let Ok(p) = serde_json::from_value::<DidOpenTextDocumentParams>(n.params) {
+                st.docs.insert(
+                    p.text_document.uri.as_str().to_string(),
+                    p.text_document.text,
+                );
+            }
+        }
+        "textDocument/didChange" => {
+            if let Ok(p) = serde_json::from_value::<DidChangeTextDocumentParams>(n.params) {
+                if let Some(c) = p.content_changes.into_iter().next_back() {
+                    st.docs
+                        .insert(p.text_document.uri.as_str().to_string(), c.text);
+                }
+            }
+        }
+        "textDocument/didClose" => {
+            if let Ok(p) = serde_json::from_value::<DidCloseTextDocumentParams>(n.params) {
+                st.docs.remove(p.text_document.uri.as_str());
+            }
+        }
+        _ => {}
+    }
+}
+
+fn on_request(conn: &Connection, st: &mut State, req: Request) {
+    let Request { id, method, params } = req;
+    let result: Result<Value, String> = match method.as_str() {
+        "textDocument/codeAction" => code_actions(st, params),
+        "workspace/executeCommand" => {
+            execute(conn, st, params);
+            Ok(Value::Null)
+        }
+        other => {
+            let resp = Response::new_err(
+                id,
+                ErrorCode::MethodNotFound as i32,
+                format!("unhandled method {other}"),
+            );
+            let _ = conn.sender.send(Message::Response(resp));
+            return;
+        }
+    };
+    let resp = match result {
+        Ok(v) => Response::new_ok(id, v),
+        Err(e) => Response::new_err(id, ErrorCode::InvalidParams as i32, e),
+    };
+    let _ = conn.sender.send(Message::Response(resp));
+}
+
+fn action(title: &str, command: &str, uri: &str, range: Range) -> CodeActionOrCommand {
+    CodeActionOrCommand::CodeAction(CodeAction {
+        title: title.into(),
+        command: Some(Command {
+            title: title.into(),
+            command: command.into(),
+            arguments: Some(vec![json!(uri), json!(range)]),
+        }),
+        ..Default::default()
+    })
+}
+
+fn code_actions(st: &State, params: Value) -> Result<Value, String> {
+    let p: CodeActionParams = serde_json::from_value(params).map_err(|e| e.to_string())?;
+    let uri = p.text_document.uri.as_str();
+    let mut out = vec![action("Paste image from clipboard", PASTE, uri, p.range)];
+    if let (Some(note), Some(doc)) = (uri_to_path(uri), st.docs.get(uri)) {
+        let base = note.parent().unwrap_or_else(|| Path::new("."));
+        if clipboard::path_range_at(doc, p.range, base).is_some() {
+            out.push(action("Import image from path", IMPORT, uri, p.range));
+        }
+    }
+    serde_json::to_value(out).map_err(|e| e.to_string())
+}
+
+fn execute(conn: &Connection, st: &mut State, params: Value) {
+    let result = (|| -> Result<(String, lsp_types::TextEdit), String> {
+        let p: ExecuteCommandParams = serde_json::from_value(params).map_err(|e| e.to_string())?;
+        let source = match p.command.as_str() {
+            PASTE => Source::Clipboard,
+            IMPORT => Source::Path,
+            other => return Err(format!("unknown command {other}")),
+        };
+        let uri = p
+            .arguments
+            .first()
+            .and_then(Value::as_str)
+            .ok_or("missing document uri")?
+            .to_string();
+        let range: Range =
+            serde_json::from_value(p.arguments.get(1).cloned().unwrap_or(Value::Null))
+                .map_err(|e| format!("bad range: {e}"))?;
+        let note = uri_to_path(&uri)
+            .ok_or("Save the file first: an unsaved buffer has no folder to put the image in")?;
+        let doc = st.docs.get(&uri).ok_or("document is not open")?;
+        let root = st
+            .roots
+            .iter()
+            .filter(|r| note.starts_with(r))
+            .max_by_key(|r| r.as_os_str().len());
+        let job = Job {
+            cfg: &st.cfg,
+            doc,
+            note: &note,
+            project_root: root.map(|r| r.as_path()),
+            range,
+        };
+        paste::run(&job, source).map(|edit| (uri, edit))
+    })();
+    match result {
+        Ok((uri, edit)) => {
+            let Ok(key) = Uri::from_str(&uri) else {
+                return show(conn, format!("markdown-img-paste: bad document uri {uri}"));
+            };
+            let params = ApplyWorkspaceEditParams {
+                label: Some("Paste image".into()),
+                edit: WorkspaceEdit {
+                    changes: Some(HashMap::from([(key, vec![edit])])),
+                    ..Default::default()
+                },
+            };
+            let id = RequestId::from(st.next_id);
+            st.next_id += 1;
+            let _ = conn.sender.send(Message::Request(Request::new(
+                id,
+                "workspace/applyEdit".into(),
+                params,
+            )));
+        }
+        Err(e) => show(conn, format!("Paste image: {e}")),
+    }
+}
