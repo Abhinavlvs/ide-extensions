@@ -1,0 +1,6 @@
+[
+{"id":1,"big":null,"score":1.5,"active":null,"name":"a","all_null":null},
+{"id":null,"big":2,"score":null,"active":true,"name":null,"all_null":null},
+{"id":3,"big":null,"score":null,"active":false,"name":"c","all_null":null},
+{"id":null,"big":4,"score":4.5,"active":null,"name":null,"all_null":null}
+]

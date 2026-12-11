@@ -1,0 +1,5 @@
+[toolchain]
+# Pinned for reproducible builds; Cargo.toml declares rust-version = "1.88" as the minimum.
+channel = "1.100.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

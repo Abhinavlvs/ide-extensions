@@ -1,0 +1,22 @@
+name: IntelliJ plugin feature request (bigdata-file-viewer)
+description: Suggest an improvement to the Bigdata File Viewer IntelliJ plugin
+labels: ["enhancement", "intellij"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe the problem or workflow, not only the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: What should the plugin do? Mention the file format (Parquet, Avro or a new one) if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you tried

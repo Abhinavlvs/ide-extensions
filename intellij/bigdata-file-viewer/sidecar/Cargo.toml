@@ -1,0 +1,37 @@
+[package]
+name = "bdfv-sidecar"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+description = "Rust sidecar that reads Avro and Parquet files for the bigdata-file-viewer IntelliJ plugin"
+license = "MIT"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "bdfv-sidecar"
+path = "src/main.rs"
+
+[[bin]]
+name = "gen_fixtures"
+path = "src/bin/gen_fixtures.rs"
+
+# Parquet codecs: snappy, gzip and zstd. lz4 and brotli are deliberately OFF so
+# that unsupported_codec.parquet (see gen_fixtures.rs, footer patched to BROTLI)
+# is rejected by the reader. zstd builds bundled C code (zstd-sys) with `cc`.
+[dependencies]
+parquet = { version = "60", default-features = false, features = ["arrow", "snap", "flate2-rust_backend", "zstd"] }
+arrow = { version = "60", default-features = false, features = ["chrono-tz", "ipc"] }
+apache-avro = { version = "0.23", features = ["snappy"] }
+serde_json = "1"
+
+# Windows: file identity (volume serial and file index) for the export target
+# check; std's equivalent is unstable. Already in the lock file through tempfile.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
+
+[dev-dependencies]
+tempfile = "3"
+proptest = { version = "1", default-features = false, features = ["std"] }

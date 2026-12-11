@@ -1,0 +1,14 @@
+<idea-plugin>
+    <!-- Developer-only helper plugin for scripts/e2e-smoke.sh. Built by the smokeJar task and copied into the runIde sandbox only
+         when -PbdfvSmokeFile is given; it is never part of the distributable zip. -->
+    <id>dev.idextensions.bdfv-smoke</id>
+    <name>Bigdata File Viewer smoke command (development only)</name>
+    <version>0.0.0</version>
+    <vendor>Abhinavlvs</vendor>
+    <description>Adds the bdfv-smoke command that opens a file in the Bigdata File Viewer and prints the row count.</description>
+    <depends>com.intellij.modules.platform</depends>
+    <depends>dev.idextensions.bigdata-file-viewer</depends>
+    <extensions defaultExtensionNs="com.intellij">
+        <appStarter id="bdfv-smoke" implementation="dev.idextensions.bigdatafileviewer.SmokeStarterEntry"/>
+    </extensions>
+</idea-plugin>

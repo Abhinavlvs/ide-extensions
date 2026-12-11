@@ -1,0 +1,7 @@
+[
+{"id":1,"big":10000000000,"score":1.5,"active":true,"name":"alpha"},
+{"id":2,"big":20,"score":-2.25,"active":false,"name":"beta"},
+{"id":3,"big":-30,"score":0.0,"active":true,"name":"gamma"},
+{"id":4,"big":40,"score":10000000000.0,"active":false,"name":"delta"},
+{"id":5,"big":50,"score":7.125,"active":true,"name":"epsilon"}
+]

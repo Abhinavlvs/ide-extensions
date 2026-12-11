@@ -11,6 +11,14 @@ indent_size = 2
 [*.rs]
 indent_size = 4
 
+# For the IDE (Reformat Code). CI enforces the same values from plugin/build.gradle.kts (spotless), keep them in step.
+[*.{kt,kts}]
+indent_size = 4
+max_line_length = 140
+ktlint_code_style = intellij_idea
+ij_kotlin_allow_trailing_comma = true
+ij_kotlin_allow_trailing_comma_on_call_site = true
+
 [*.md]
 trim_trailing_whitespace = false
 

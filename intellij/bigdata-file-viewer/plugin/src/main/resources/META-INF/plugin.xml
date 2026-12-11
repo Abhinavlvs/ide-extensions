@@ -1,0 +1,71 @@
+<idea-plugin>
+    <id>dev.idextensions.bigdata-file-viewer</id>
+    <name>Bigdata File Viewer</name>
+    <vendor url="https://github.com/Abhinavlvs/ide-extensions">Abhinavlvs</vendor>
+    <description><![CDATA[
+    <p>Opens Apache Parquet and Apache Avro files as a sortable, filterable table inside the IDE and exports the shown rows as CSV, JSON or SQL. The plugin never modifies the source file; it writes only the file you export to, at a path you choose.</p>
+
+    <h3>Features</h3>
+    <ul>
+      <li>Double-click a <code>.parquet</code> or <code>.avro</code> file to see it as a grid with one column per field.</li>
+      <li>Click a column header to sort (ascending, descending, off). Nulls come last and the sort is stable.</li>
+      <li>Click the funnel in a column header to filter by that column (operators fit the column type; filters on several columns combine with AND).</li>
+      <li>Export Data (status bar or context menu) writes the filtered and sorted rows as CSV, JSON or SQL, with a preview and copy to clipboard.</li>
+      <li>Rows are fetched in pages as you scroll, so large files stay responsive.</li>
+      <li>Nested values (structs, lists, maps) are shown as compact JSON-like text; binary values as hex.</li>
+      <li>Open, sort and load-all run as cancellable background tasks.</li>
+      <li>A banner tells you when the file changed or was deleted on disk, and failed requests can be retried.</li>
+    </ul>
+
+    <h3>Supported formats</h3>
+    <ul>
+      <li>Parquet: uncompressed, Snappy, GZIP and ZSTD. Other codecs (for example lz4, brotli) show an "Unsupported compression codec" error.</li>
+      <li>Avro object container files: null, deflate and Snappy.</li>
+    </ul>
+
+    <h3>Limits</h3>
+    <ul>
+      <li>The first 2,000,000 rows are loaded. <em>Load all</em> raises this to at most 10,000,000 rows; larger files stay capped and the status bar says so.</li>
+      <li>Sorting, filtering and export cover the loaded rows only.</li>
+      <li>The opened file is never changed: no editing. <em>Export Data</em> writes only the file you choose (an existing file is replaced only after you confirm; the opened file itself is refused).</li>
+      <li>SQL exports are standard SQL; MySQL and MariaDB need sql_mode ANSI_QUOTES,NO_BACKSLASH_ESCAPES. CSV formula neutralisation checks the first character of a text cell only.</li>
+      <li>Loading stops at 2,000,000 rows or 512 MiB of decoded data (10,000,000 rows / 1 GiB after Load all), whichever comes first. A decompression bomb inside one Parquet page, and a file with tiny rows followed by huge rows, are not bounded.</li>
+    </ul>
+
+    <h3>How it works</h3>
+    <p>A small bundled Rust program reads the file and the plugin draws the grid. Files are read locally;
+    the plugin makes no network connections of its own, and text from a file is always shown as plain text,
+    never as HTML. Sidecar binaries are bundled for macOS (arm64, x64),
+    Linux (x64, arm64) and Windows (x64).</p>
+
+    <p>Source code, issues and documentation:
+    <a href="https://github.com/Abhinavlvs/ide-extensions/tree/main/intellij/bigdata-file-viewer">github.com/Abhinavlvs/ide-extensions</a>.</p>
+    ]]></description>
+    <change-notes><![CDATA[
+    <h4>Unreleased</h4>
+    <ul>
+      <li>Column filters (a funnel in each header) and Export Data to CSV, JSON and SQL (multi-row or one INSERT per row) with preview, copy and a cancellable background export.</li>
+      <li>The plugin never modifies the source file; it writes only the file you export to, at a path you choose.</li>
+      <li>Parquet files compressed with ZSTD open; a Parquet page that declares more than 256 MiB uncompressed is refused as corrupt.</li>
+    </ul>
+    <h4>0.1.0</h4>
+    <ul>
+      <li>First release: sortable table view for Parquet and Avro files.</li>
+      <li>Paged loading with a 2,000,000 row default cap and Load all up to 10,000,000 rows; loading also stops at 512 MiB (1 GiB after Load all) of decoded data.</li>
+      <li>Text from a file is always shown as plain text, never as HTML, and bidi, zero-width and other invisible characters are shown as visible escapes.</li>
+      <li>Hostile or damaged files fail with an error view instead of crashing: nesting limits, checked footers and schemas, an oversized page fails only that page.</li>
+      <li>Typed error views, file-change banner, cancellable background tasks.</li>
+    </ul>
+    ]]></change-notes>
+
+    <depends>com.intellij.modules.platform</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <fileType name="Avro" implementationClass="dev.idextensions.bigdatafileviewer.AvroFileType"
+                  fieldName="INSTANCE" extensions="avro"/>
+        <fileType name="Parquet" implementationClass="dev.idextensions.bigdatafileviewer.ParquetFileType"
+                  fieldName="INSTANCE" extensions="parquet"/>
+        <fileEditorProvider implementation="dev.idextensions.bigdatafileviewer.BigDataEditorProvider"/>
+        <notificationGroup id="Bigdata File Viewer" displayType="BALLOON"/>
+    </extensions>
+</idea-plugin>

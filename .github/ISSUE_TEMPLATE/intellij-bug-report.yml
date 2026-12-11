@@ -1,0 +1,57 @@
+name: IntelliJ plugin bug report (bigdata-file-viewer)
+description: Report a problem with the Bigdata File Viewer IntelliJ plugin
+labels: ["bug", "intellij"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please do not attach files that contain private data. The schema (column names and types) is enough in most cases.
+  - type: input
+    id: ide-build
+    attributes:
+      label: IDE and build number
+      description: Help | About, for example "IntelliJ IDEA 2026.2.5, build #IU-262.xxxx".
+    validations:
+      required: true
+  - type: input
+    id: os-arch
+    attributes:
+      label: Operating system and CPU architecture
+      description: For example "macOS 15 arm64", "Ubuntu 24.04 x64", "Windows 11 x64".
+    validations:
+      required: true
+  - type: input
+    id: plugin-version
+    attributes:
+      label: Plugin version
+      description: Settings | Plugins | Bigdata File Viewer.
+    validations:
+      required: true
+  - type: dropdown
+    id: format
+    attributes:
+      label: File format
+      options:
+        - Parquet
+        - Avro
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened, and what did you expect?
+      description: Include the steps to reproduce, the approximate number of rows and the file size.
+    validations:
+      required: true
+  - type: textarea
+    id: schema
+    attributes:
+      label: File schema (no data)
+      description: Column names and types, and the compression codec if you know it. Do not paste row values.
+      render: text
+  - type: textarea
+    id: sidecar-log
+    attributes:
+      label: Sidecar log excerpt
+      description: The plugin copies the sidecar's stderr to idea.log (Help | Show Log in Finder/Explorer/Files) as lines that start with "sidecar stderr:" (WARN level, at most 200 lines per sidecar process). Panic messages can contain a fragment of the file's data, so read the lines before pasting and remove private paths and data.
+      render: text

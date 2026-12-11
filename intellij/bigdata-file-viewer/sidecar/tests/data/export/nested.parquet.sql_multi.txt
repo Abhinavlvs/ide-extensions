@@ -1,0 +1,5 @@
+-- Standard SQL (ANSI quoting). For MySQL/MariaDB run with sql_mode ANSI_QUOTES,NO_BACKSLASH_ESCAPES.
+INSERT INTO "export" ("id", "address", "orders", "tags") VALUES
+(1, '{"city":"Paris","zip":75001}', '[{"sku":"A-1","qty":1},{"sku":"B-2","qty":5}]', '{"a":1,"b":2}'),
+(2, '{"city":"Berlin","zip":10115}', '[]', '{"c":3}'),
+(3, '{"city":"Tokyo","zip":1000001}', '[{"sku":"C-3","qty":2}]', '{}');

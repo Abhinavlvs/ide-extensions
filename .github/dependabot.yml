@@ -1,0 +1,20 @@
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /intellij/bigdata-file-viewer/sidecar
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "chore(sidecar)"
+  - package-ecosystem: gradle
+    directory: /intellij/bigdata-file-viewer/plugin
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "chore(plugin)"
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "ci"

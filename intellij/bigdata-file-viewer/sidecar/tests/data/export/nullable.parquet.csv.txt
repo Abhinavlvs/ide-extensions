@@ -1,0 +1,5 @@
+id,big,score,active,name,all_null
+1,,1.5,,a,
+,2,,true,,
+3,,,false,c,
+,4,4.5,,,

@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Bigdata File Viewer">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#14233f"/>
+      <stop offset="1" stop-color="#090f1d"/>
+    </linearGradient>
+    <linearGradient id="focus" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5eead4"/>
+      <stop offset="1" stop-color="#22d3ee"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#22d3ee" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#22d3ee" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Base tile -->
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#bg)"/>
+  <rect x="17.5" y="17.5" width="477" height="477" rx="110.5" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="3"/>
+
+  <!-- Soft glow behind focus cell -->
+  <circle cx="256" cy="256" r="150" fill="url(#glow)"/>
+
+  <!-- Header row (schema) -->
+  <rect x="110" y="110" width="84" height="84" rx="16" fill="#2dd4bf"/>
+  <rect x="214" y="110" width="84" height="84" rx="16" fill="#2dd4bf" fill-opacity="0.55"/>
+  <rect x="318" y="110" width="84" height="84" rx="16" fill="#2dd4bf" fill-opacity="0.28"/>
+
+  <!-- Data rows -->
+  <g fill="#1d2c47" stroke="#2f4568" stroke-width="2">
+    <rect x="110" y="214" width="84" height="84" rx="16"/>
+    <rect x="318" y="214" width="84" height="84" rx="16"/>
+    <rect x="110" y="318" width="84" height="84" rx="16"/>
+    <rect x="214" y="318" width="84" height="84" rx="16"/>
+    <rect x="318" y="318" width="84" height="84" rx="16"/>
+  </g>
+
+  <!-- Focused (inspected) cell -->
+  <rect x="214" y="214" width="84" height="84" rx="16" fill="url(#focus)"/>
+
+  <!-- Inspection brackets -->
+  <path d="M204 230V220a16 16 0 0 1 16-16h10
+           M282 204h10a16 16 0 0 1 16 16v10
+           M308 282v10a16 16 0 0 1-16 16h-10
+           M230 308h-10a16 16 0 0 1-16-16v-10"
+        fill="none" stroke="#e6fbff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

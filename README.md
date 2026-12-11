@@ -11,6 +11,7 @@ adapters inside it.
 | IDE | Extension | Description |
 |-----|-----------|-------------|
 | Zed | [markdown-img-paste](zed/markdown-img-paste) | Paste clipboard images into Markdown with configurable name, location, size and format |
+| IntelliJ | [bigdata-file-viewer](intellij/bigdata-file-viewer) | Open Parquet and Avro files as a read-only, sortable table, backed by a Rust sidecar |
 
 ## Layout
 

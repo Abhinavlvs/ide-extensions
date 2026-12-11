@@ -1,0 +1,46 @@
+// Init script used by gen-third-party.sh. Prints one line per jar on the plugin's runtime
+// classpath: "group:name<TAB>version<TAB>license names". Licenses come from the artifact's POM, or
+// from its parent POM when the artifact's own POM has none.
+// Usage: ./gradlew -q -I ../scripts/gradle-licenses.init.gradle printRuntimeLicenses (or printRuntimeJars: the jar paths)
+
+import groovy.xml.XmlSlurper
+
+allprojects {
+    tasks.register('printRuntimeLicenses') {
+        notCompatibleWithConfigurationCache('prints resolved POM data')
+        doLast {
+            def project = delegate.project
+            def pomFor = { String g, String a, String v ->
+                def dep = project.dependencies.create("${g}:${a}:${v}@pom")
+                def cfg = project.configurations.detachedConfiguration(dep)
+                cfg.transitive = false
+                new XmlSlurper().parse(cfg.singleFile)
+            }
+            def licensesOf
+            licensesOf = { String g, String a, String v, int depth ->
+                def pom = pomFor(g, a, v)
+                def names = pom.licenses.license.collect { it.name.text().trim() }.findAll { it }
+                if (names || depth > 5 || !pom.parent.artifactId.text()) return names
+                licensesOf(pom.parent.groupId.text(), pom.parent.artifactId.text(), pom.parent.version.text(), depth + 1)
+            }
+            def seen = new TreeMap()
+            project.configurations.runtimeClasspath.resolvedConfiguration.resolvedArtifacts.each { art ->
+                def id = art.moduleVersion.id
+                seen["${id.group}:${id.name}"] = [id.version, licensesOf(id.group, id.name, id.version, 0).join(' / ')]
+            }
+            seen.each { k, v -> println "${k}\t${v[0]}\t${v[1] ?: 'UNKNOWN'}" }
+        }
+    }
+
+    tasks.register('printRuntimeJars') {
+        notCompatibleWithConfigurationCache('prints resolved artifact files')
+        doLast {
+            def seen = new TreeMap()
+            delegate.project.configurations.runtimeClasspath.resolvedConfiguration.resolvedArtifacts.each { art ->
+                def id = art.moduleVersion.id
+                seen["${id.group}:${id.name}"] = [id.version, art.file.absolutePath]
+            }
+            seen.each { k, v -> println "${k}\t${v[0]}\t${v[1]}" }
+        }
+    }
+}

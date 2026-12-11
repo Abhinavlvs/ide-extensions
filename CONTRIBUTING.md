@@ -20,6 +20,12 @@ Thanks for helping out.
   `cargo fmt` and `cargo clippy -- -D warnings`).
 - By contributing you agree your work is licensed under the repo's MIT license.
 
+## Extension-specific guides
+
+- IntelliJ `bigdata-file-viewer`: build, test and release steps are in
+  [intellij/bigdata-file-viewer/CLAUDE.md](intellij/bigdata-file-viewer/CLAUDE.md)
+  and its [README](intellij/bigdata-file-viewer/README.md#build-test-run).
+
 ## Adding a new extension
 
 - Single IDE: `<ide>/<extension-name>/`.

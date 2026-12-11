@@ -1,0 +1,8 @@
+# Binary data files: never diff or normalize line endings.
+*.parquet binary
+*.avro    binary
+*.arrow   binary
+
+# Gradle wrapper scripts must keep their line endings on every platform.
+gradlew     text eol=lf
+gradlew.bat text eol=crlf

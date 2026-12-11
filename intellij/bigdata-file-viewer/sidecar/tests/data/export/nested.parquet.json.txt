@@ -1,0 +1,5 @@
+[
+{"id":1,"address":"{\"city\":\"Paris\",\"zip\":75001}","orders":"[{\"sku\":\"A-1\",\"qty\":1},{\"sku\":\"B-2\",\"qty\":5}]","tags":"{\"a\":1,\"b\":2}"},
+{"id":2,"address":"{\"city\":\"Berlin\",\"zip\":10115}","orders":"[]","tags":"{\"c\":3}"},
+{"id":3,"address":"{\"city\":\"Tokyo\",\"zip\":1000001}","orders":"[{\"sku\":\"C-3\",\"qty\":2}]","tags":"{}"}
+]

@@ -1,0 +1,9 @@
+-- Standard SQL (ANSI quoting). For MySQL/MariaDB run with sql_mode ANSI_QUOTES,NO_BACKSLASH_ESCAPES.
+INSERT INTO "export" ("id", "big", "score", "active", "name", "all_null") VALUES
+(1, NULL, 1.5, NULL, 'a', NULL);
+INSERT INTO "export" ("id", "big", "score", "active", "name", "all_null") VALUES
+(NULL, 2, NULL, TRUE, NULL, NULL);
+INSERT INTO "export" ("id", "big", "score", "active", "name", "all_null") VALUES
+(3, NULL, NULL, FALSE, 'c', NULL);
+INSERT INTO "export" ("id", "big", "score", "active", "name", "all_null") VALUES
+(NULL, 4, 4.5, NULL, NULL, NULL);
