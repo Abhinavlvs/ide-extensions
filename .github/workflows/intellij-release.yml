@@ -117,7 +117,7 @@ jobs:
       - name: Install Rust
         working-directory: intellij/bigdata-file-viewer/sidecar
         run: rustup toolchain install
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: sidecar-*
           path: sidecar-tars
@@ -162,7 +162,7 @@ jobs:
     permissions:
       contents: write # create the release and upload the files
     steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-files
           path: release
