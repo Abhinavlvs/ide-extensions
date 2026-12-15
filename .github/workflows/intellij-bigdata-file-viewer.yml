@@ -120,7 +120,7 @@ jobs:
           chmod 755 "$dest/bdfv-sidecar$ext"
           tar -C target/stage -cf "target/sidecar-${{ matrix.platform }}.tar" bin
           tar -tvf "target/sidecar-${{ matrix.platform }}.tar"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sidecar-${{ matrix.platform }}
           path: intellij/bigdata-file-viewer/sidecar/target/sidecar-${{ matrix.platform }}.tar
@@ -194,12 +194,12 @@ jobs:
       - name: Headless smoke
         working-directory: intellij/bigdata-file-viewer
         run: scripts/e2e-smoke.sh -PsidecarBinariesDir="$RUNNER_TEMP/sidecar-bundle"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-${{ matrix.os }}
           path: intellij/bigdata-file-viewer/plugin/build/reports/jacoco/test
           retention-days: 14
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.os == 'ubuntu-latest'
         with:
           name: bigdata-file-viewer-plugin
